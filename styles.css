@@ -4017,3 +4017,70 @@ body.is-phone .tsb-builder-modal .tsb-row-status-group .tsb-group-label,
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
+
+/* v0.10.13 numeric mobile density setting. */
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 {
+  --tsb-mobile-density-percent: 90%;
+  --tsb-mobile-control-h: 38px;
+  --tsb-mobile-card-pad: 7px;
+  --tsb-mobile-gap: 5px;
+  --tsb-mobile-label-font: .72rem;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 > h2 {
+  margin: 0 0 var(--tsb-mobile-gap) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-detail-trigger.tsb-mobile-controls-restore-v01012 {
+  min-height: var(--tsb-mobile-control-h) !important;
+  margin: 0 0 var(--tsb-mobile-gap) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-panel.tsb-mobile-controls-restore-v01012,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-row-add-actions.tsb-mobile-controls-restore-v01012,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-builder-help {
+  margin-bottom: var(--tsb-mobile-gap) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-top-tools,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-state-chips,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-card-list,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-compact-card-body,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-date-row,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-date-time-grid,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-secondary-row,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-operation-inline {
+  gap: var(--tsb-mobile-gap) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-compact .tsb-mobile-top-tools,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-card-summary,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-compact-card-body {
+  padding: var(--tsb-mobile-card-pad) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 input,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 select,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 button,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-time-select-wrap select,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-row-status-group .tsb-icon-toggle,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-row-add-button.tsb-mobile-controls-restore-v01012 {
+  min-height: var(--tsb-mobile-control-h) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-state-chips button,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-state-chips select,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-compact input,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-compact select,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-compact button {
+  min-height: calc(var(--tsb-mobile-control-h) - 4px) !important;
+  height: calc(var(--tsb-mobile-control-h) - 4px) !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-label,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-group-label,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-meta-compact label {
+  font-size: var(--tsb-mobile-label-font) !important;
+  white-space: nowrap !important;
+  writing-mode: horizontal-tb !important;
+}

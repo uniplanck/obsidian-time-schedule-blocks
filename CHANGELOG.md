@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.13
+
+- Added numeric mobile/SP edit popup density settings with a default 90% compact layout.
+- Applied the density only to the mobile builder modal through `tsb-mobile-density-setting-v01013`.
+- Preserved desktop editor, `/time` output, and `/timex` behavior.
+
 ## 0.10.11
 
 - Restored the mobile header/meta controls inside a visible 詳細設定 section below the state controls.
