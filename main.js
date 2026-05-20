@@ -8,6 +8,9 @@ const DEFAULT_SETTINGS = {
   defaultUseToday: true,
   simpleTimeMode: false,
   followTimeMode: false,
+  mobilePopupDensityPercent: 90,
+  mobilePopupControlHeightPx: 38,
+  mobilePopupCardPaddingPx: 7,
   scheduleSnapshots: [],
   customColors: {
     blockBg: '#eef6ff',
@@ -22,6 +25,34 @@ const DEFAULT_SETTINGS = {
     text: '#2f6fa7'
   }
 };
+
+function clampNumber(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function getMobilePopupAppearanceSettings(settings) {
+  const densityPercent = clampNumber(settings.mobilePopupDensityPercent, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+  const density = densityPercent / 100;
+  const densityFactor = density / (DEFAULT_SETTINGS.mobilePopupDensityPercent / 100);
+  const controlHeightBase = clampNumber(settings.mobilePopupControlHeightPx, 34, 48, DEFAULT_SETTINGS.mobilePopupControlHeightPx);
+  const cardPaddingBase = clampNumber(settings.mobilePopupCardPaddingPx, 4, 12, DEFAULT_SETTINGS.mobilePopupCardPaddingPx);
+  const controlHeight = clampNumber(controlHeightBase * densityFactor, 34, 48, DEFAULT_SETTINGS.mobilePopupControlHeightPx);
+  const cardPadding = clampNumber(cardPaddingBase * densityFactor, 4, 12, DEFAULT_SETTINGS.mobilePopupCardPaddingPx);
+  const gap = Math.max(3, Math.min(10, Math.round(5 * densityFactor)));
+  const labelFont = Math.max(0.68, Math.min(0.86, Math.round(72 * densityFactor) / 100));
+  return { densityPercent, controlHeight, cardPadding, gap, labelFont };
+}
+
+function applyMobilePopupAppearanceVars(el, settings) {
+  const appearance = getMobilePopupAppearanceSettings(settings || DEFAULT_SETTINGS);
+  el.style.setProperty('--tsb-mobile-density-percent', `${appearance.densityPercent}%`);
+  el.style.setProperty('--tsb-mobile-control-h', `${appearance.controlHeight}px`);
+  el.style.setProperty('--tsb-mobile-card-pad', `${appearance.cardPadding}px`);
+  el.style.setProperty('--tsb-mobile-gap', `${appearance.gap}px`);
+  el.style.setProperty('--tsb-mobile-label-font', `${appearance.labelFont}rem`);
+}
 
 const PRESETS = {
   softBlue: {
@@ -1094,6 +1125,42 @@ class TimeScheduleBuilderModal extends Modal {
     this.mobileExpandedRowIndex = 0;
   }
 
+  createMobileDensityControl(toolbar, rootEl) {
+    const densityChoices = [80, 90, 100, 110];
+    const wrap = toolbar.createDiv({ cls: 'tsb-mobile-inline-density-v01014 tsb-field-inline' });
+    wrap.createEl('label', { text: '表示サイズ' });
+    const choices = wrap.createDiv({ cls: 'tsb-mobile-inline-density-v01014-choices' });
+    const input = wrap.createEl('input', { type: 'number' });
+    input.min = '80';
+    input.max = '110';
+    input.step = '1';
+    input.setAttribute('inputmode', 'numeric');
+    const readValue = () => clampNumber(this.plugin.settings.mobilePopupDensityPercent, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+    const refreshActive = () => {
+      const current = readValue();
+      input.value = String(current);
+      choices.querySelectorAll('button').forEach(btn => {
+        btn.classList.toggle('is-active', Number(btn.dataset.density) === current);
+      });
+    };
+    const applyValue = async (value) => {
+      const next = clampNumber(value, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+      this.plugin.settings.mobilePopupDensityPercent = next;
+      applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
+      refreshActive();
+      await this.plugin.saveSettings();
+    };
+    densityChoices.forEach(value => {
+      const btn = choices.createEl('button', { text: String(value), cls: 'tsb-mini-button' });
+      btn.type = 'button';
+      btn.dataset.density = String(value);
+      btn.onclick = () => applyValue(value);
+    });
+    input.addEventListener('change', () => applyValue(input.value));
+    input.addEventListener('blur', () => refreshActive());
+    refreshActive();
+  }
+
   defaultEntries() {
     const d = todayISO();
     return [
@@ -1116,7 +1183,8 @@ class TimeScheduleBuilderModal extends Modal {
     const mobileMode = isMobileLayout();
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012' : ''}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014' : ''}` });
+    if (mobileMode) applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
 
     rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
 
@@ -1160,6 +1228,7 @@ class TimeScheduleBuilderModal extends Modal {
     }
     const toolbarHost = mobileMode ? detailPanel : rootEl;
     const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
+    if (mobileMode) this.createMobileDensityControl(toolbar, rootEl);
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
     modeWrap.createEl('label', { text: 'Mode' });
     const modeSelect = modeWrap.createEl('select');
@@ -2187,6 +2256,31 @@ class TimeScheduleSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
+    containerEl.createEl('h3', { text: 'モバイル/SP編集ポップアップ' });
+    const addMobileNumberSetting = (key, name, desc, min, max, step, unit) => {
+      new Setting(containerEl)
+        .setName(name)
+        .setDesc(desc)
+        .addText(text => {
+          text.inputEl.type = 'number';
+          text.inputEl.min = String(min);
+          text.inputEl.max = String(max);
+          text.inputEl.step = String(step);
+          text.inputEl.setAttribute('inputmode', 'numeric');
+          text.setValue(String(clampNumber(this.plugin.settings[key], min, max, DEFAULT_SETTINGS[key])));
+          text.inputEl.insertAdjacentText('afterend', ` ${unit}`);
+          text.onChange(async value => {
+            const next = clampNumber(value, min, max, DEFAULT_SETTINGS[key]);
+            this.plugin.settings[key] = next;
+            if (String(next) !== String(value)) text.setValue(String(next));
+            await this.plugin.saveSettings();
+          });
+        });
+    };
+    addMobileNumberSetting('mobilePopupDensityPercent', 'SP編集ポップアップ密度', 'Obsidian Mobileの編集ポップアップ全体の密度です。', 80, 110, 1, '%');
+    addMobileNumberSetting('mobilePopupControlHeightPx', 'SP操作ボタン高さ px', 'モバイル編集ポップアップ内の操作ボタン高さです。', 34, 48, 1, 'px');
+    addMobileNumberSetting('mobilePopupCardPaddingPx', 'SPカード余白 px', 'モバイル編集カード内側の余白です。', 4, 12, 1, 'px');
+
     containerEl.createEl('h3', { text: 'Custom colors' });
     containerEl.createDiv({ cls: 'setting-item-description', text: 'Custom is used only when Color preset is set to Custom.' });
     const keys = [
@@ -2432,6 +2526,9 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.settings.mobilePopupDensityPercent = clampNumber(this.settings.mobilePopupDensityPercent, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+    this.settings.mobilePopupControlHeightPx = clampNumber(this.settings.mobilePopupControlHeightPx, 34, 48, DEFAULT_SETTINGS.mobilePopupControlHeightPx);
+    this.settings.mobilePopupCardPaddingPx = clampNumber(this.settings.mobilePopupCardPaddingPx, 4, 12, DEFAULT_SETTINGS.mobilePopupCardPaddingPx);
     this.settings.customColors = Object.assign({}, DEFAULT_SETTINGS.customColors, this.settings.customColors || {});
     this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
   }

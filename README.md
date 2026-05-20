@@ -2,6 +2,18 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.14
+
+- Added 表示サイズ quick controls inside mobile 詳細設定 for the `/time` edit popup.
+- The control uses the existing SP popup density setting, persists changes, and updates the open popup.
+- Kept header/meta controls and 予定を追加 controls available on mobile.
+
+## v0.10.13
+
+- Added `SP編集ポップアップ密度` with a 90% default for a more compact mobile editor popup.
+- Added optional mobile popup control height and card padding numeric settings.
+- Left desktop editor, rendered `/time` output, and `/timex` behavior unchanged.
+
 ## v0.10.11
 
 - Restored mobile 詳細設定 with header/meta controls below the compact 状態保存 / 保存状態なし / 復元 row.
