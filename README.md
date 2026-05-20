@@ -2,10 +2,100 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.11
+
+- Restored mobile 詳細設定 with header/meta controls below the compact 状態保存 / 保存状態なし / 復元 row.
+- Kept compact mobile cards and cleaned the expanded card order for date/start, duration/priority, status, title, and actions.
+- Left desktop and `/timex` behavior unchanged.
+
+## v0.10.10
+
+- Collapsed mobile 詳細設定 by default and kept its controls compact when opened.
+- Repaired mobile card density so start time, duration labels, status, and operations stay readable without clipping.
+- Left desktop and `/timex` behavior unchanged.
+
+## v0.10.9
+
+- Tightened the mobile expanded card layout so date, start time, duration, priority, status, and actions use compact rows without clipping.
+- Moved desktop-meta builder controls into a compact mobile 詳細設定 section above the cards.
+- Kept mobile Preview collapsed by default with an expanded height around 32dvh.
+
+## v0.10.8
+
+- Compacted the separate mobile `/time` editor into grouped rows for date, time, duration, priority, status, and actions.
+- Mobile now exposes the existing header, sync ID, option toggles, task display mode, mode, target, and color controls in a compact top area.
+- Mobile Preview still starts collapsed and expands to a smaller scrollable area.
+
+## v0.10.7
+
+- Rebuilt the mobile `/time` editor as a separate full-width card list instead of reusing the desktop grid rows.
+- Mobile cards show row number, date/today, start time, duration, title, and productive/unproductive state in the summary.
+- Mobile Preview starts collapsed and opens in its own scroll area without covering inputs or footer actions.
+
+## v0.10.6
+
+- Reworked the mobile `/time` editor so rows are full-width cards, not compressed desktop grid rows.
+- Expanded mobile cards now use labeled vertical groups for date, start, duration, priority, status/task toggles, title, and actions.
+- Mobile Preview remains collapsed by default and footer actions stay reachable by vertical scrolling.
+
+## v0.10.5
+
+- Rebuilt the mobile `/time` editor rows as tappable summary cards that expand into one full-width editor at a time.
+- Mobile Preview stays collapsed by default and opens below the editor without covering inputs.
+
+## v0.10.4
+
+- Fixed the iPhone edit modal touch/input handling so row fields and action buttons are actually tappable/editable.
+- Mobile preview is collapsible and opens at a practical scrollable height around 260px / 34dvh.
+
+## v0.10.3
+
+- Fixed iPhone builder popup scrolling with a viewport-safe scroll body and reachable footer buttons.
+- Added explicit `保存` / `閉じる` buttons.
+- Added `状態保存` / `復元`; restored schedules are inserted as a new `timeschedule` block with a new `@syncId`.
+
+## v0.10.2
+
+- Improved mobile and touch UI for the builder popup, rendered schedule rows, and `timex` difference cards.
+
+## v0.10.1
+
+- `timeschedule-diff` now separates 生産 and 非生産, with 生産 emphasized.
+- Schedule rows now use `●` / `○` before content to show whether child tasks exist.
+- Duration badges keep a fixed right-aligned width for cleaner row alignment.
+
+## v0.10.0
+
+- Schedule rows and child task rows now open/close child tasks by row click.
+- Added `/timex` commands and `timeschedule-diff` blocks for planned vs actual productive/unproductive differences.
+- Builder child tasks now have bulk behavior controls: 完了↓ / 固定 / 非表示.
+- Builder can switch between 未完了表示 and 完了表示 so hidden completed tasks remain recoverable.
+
+## v0.9.0
+
+- Added nested child tasks up to 3 levels in rendered blocks and the builder.
+- Header/summary area now collapses and expands the schedule body by click.
+- Added per-block planned labels (`@planned=true`) for 生産予定時間 / 非生産予定時間.
+- Added per-block relative date badges (`@relativeDate=true`) for 今日 / 明日 / 昨日 / +2 / -2.
+- Child task checkbox changes keep the task panel open.
+
+## v0.8.0
+
+- Fixed child task input/add/delete persistence.
+- Added sync IDs and read-only `timeschedule-sync` display blocks.
+- Replaced work tracking with exclusive productive/unproductive totals.
+- Improved follow-time reverse duration updates and non-quarter minute handling.
+
+## v0.7.2
+
+- Child task controls are now add, edit, complete, delete, pin, and reorder.
+- Fixed child task add/delete persistence and completed-task ordering.
+- Existing old hidden task markers are read as normal tasks and are not saved again.
+
 ## v0.7.1
 
 - Fixed priority badges so they render in the right metadata area before duration.
-- Stabilized child task editing, hidden task restore, pinned tasks, and rendered block task toggles.
+- Stabilized child task editing, pinned tasks, and rendered block task toggles.
 - Kept duration display in compact `2h30m` / `45m` format.
 
 ## v0.7.0
@@ -16,7 +106,7 @@ Visual schedule blocks for Obsidian.
   - `⏱` simple time mode: minute choices are 00 / 15 / 30 / 45.
   - `🔗` follow mode: following rows start at the previous row end time.
 - Each row can have child tasks. Click the schedule row in preview/reading view to reveal tasks.
-- Child tasks support checkbox completion, completed-task move-down, completed-task hiding, fixed tasks, hidden-task restore, and drag sorting.
+- Child tasks support checkbox completion, completed-task move-down, fixed tasks, and drag sorting.
 - Schedule rows support drag sorting and up/down buttons.
 - Times can use rollover notation such as `26:00`.
 - Color preset is stored per block with `@preset=...` to avoid stale color display after editing.
@@ -26,9 +116,23 @@ Visual schedule blocks for Obsidian.
 ```timeschedule
 @header=on
 @title=今日の予定
+@syncId=tsb-example
 @preset=softBlue
-25/05/19-07:55｜!!_work_5h30m_スタバ作業
+@planned=true
+@relativeDate=true
+25/05/19-07:55｜!!_productive_5h30m_スタバ作業
   - [ ] @fixed 最重要タスクから着手
+    - [ ] 資料を開く
   - [ ] 返信処理
 25/05/19-26:00｜!_30m_明日の準備
+```
+
+```timeschedule-sync
+path: relative/path/to/file.md
+id: tsb-example
+```
+
+```timeschedule-diff
+date=2026-05-19
+scope=file
 ```

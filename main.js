@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   defaultUseToday: true,
   simpleTimeMode: false,
   followTimeMode: false,
+  scheduleSnapshots: [],
   customColors: {
     blockBg: '#eef6ff',
     rowBg: '#e7f2ff',
@@ -166,6 +167,17 @@ function combineTimeParts(hour, minute) {
   return `${pad2(hour)}:${pad2(minute || '00')}`;
 }
 
+function ensureMinuteOption(select, minute) {
+  if (!select || !minute || ['00', '15', '30', '45'].includes(minute)) return;
+  const exists = Array.from(select.options || []).some(opt => opt.value === minute);
+  if (!exists) select.createEl('option', { value: minute, text: minute });
+}
+
+function isMobileLayout() {
+  if (typeof document !== 'undefined' && document.body && (document.body.hasClass?.('is-mobile') || document.body.hasClass?.('is-phone') || document.body.classList?.contains('is-mobile') || document.body.classList?.contains('is-phone'))) return true;
+  return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
+}
+
 function toIsoDate(input) {
   if (!input) return '';
   const s = String(input).trim();
@@ -187,6 +199,24 @@ function isoToDay(iso) {
   const s = toIsoDate(iso);
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? m[3] : '';
+}
+
+function dateToLocalDayNumber(iso) {
+  const s = toIsoDate(iso);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return Math.floor(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() / 86400000);
+}
+
+function relativeDateLabel(iso) {
+  const target = dateToLocalDayNumber(iso);
+  const today = dateToLocalDayNumber(todayISO());
+  if (target == null || today == null) return isoToDay(iso);
+  const diff = target - today;
+  if (diff === 0) return '今日';
+  if (diff === 1) return '明日';
+  if (diff === -1) return '昨日';
+  return diff > 0 ? `+${diff}` : String(diff);
 }
 
 function normalizeTime(value) {
@@ -252,6 +282,21 @@ function addMinutesToTime(time, minutes) {
   return `${pad2(Math.floor(end / 60))}:${pad2(end % 60)}`;
 }
 
+function timeToMinutes(value) {
+  const t = normalizeTime(value);
+  const m = t.match(/^(\d{2,3}):(\d{2})$/);
+  if (!m) return null;
+  return (Number(m[1]) * 60) + Number(m[2]);
+}
+
+function diffTimeForwardMinutes(start, end) {
+  const s = timeToMinutes(start);
+  let e = timeToMinutes(end);
+  if (s == null || e == null) return 0;
+  while (e < s) e += 24 * 60;
+  return e - s;
+}
+
 function displayTimeRange(entry) {
   const start = normalizeTime(entry.time || '00:00');
   const durationMinutes = durationToMinutes(entry.duration);
@@ -270,40 +315,77 @@ function escapeTaskText(value) {
 }
 
 function normalizeTaskBehavior(value) {
-  const v = String(value || '').trim();
-  return ['move', 'hide', 'fixed', 'pinned'].includes(v) ? (v === 'pinned' ? 'fixed' : v) : 'move';
+  const v = String(value || '').trim().toLowerCase();
+  if (['fixed', 'pinned'].includes(v)) return 'fixed';
+  if (['hidden', 'hide', 'hidedone'].includes(v)) return 'hidden';
+  return 'move';
 }
 
-function sortTasksForDisplay(tasks) {
+function sortTasksForDisplay(tasks, includeHiddenDone = false) {
   const list = Array.isArray(tasks) ? tasks.slice() : [];
+  const visible = includeHiddenDone ? list : list.filter(t => !(t && t.done && normalizeTaskBehavior(t.behavior) === 'hidden'));
   return [
-    ...list.filter(t => !t.hidden && (t.behavior === 'fixed' || t.pinned)),
-    ...list.filter(t => !t.hidden && t.behavior !== 'fixed' && !t.pinned && !t.done),
-    ...list.filter(t => !t.hidden && t.behavior !== 'fixed' && !t.pinned && t.done)
+    ...visible.filter(t => t && (t.pinned || t.behavior === 'fixed')),
+    ...visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && !t.done),
+    ...visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && t.done)
   ];
 }
 
-function normalizeTask(task) {
+function sortTasksInPlace(tasks) {
+  if (!Array.isArray(tasks)) return [];
+  const sorted = sortTasksForDisplay(tasks.map(task => normalizeTask(task)), true);
+  sorted.forEach(task => sortTasksInPlace(task.children));
+  tasks.splice(0, tasks.length, ...sorted);
+  return tasks;
+}
+
+function normalizeEntry(entry) {
+  const productive = !!(entry && (entry.productive || entry.work));
+  const unproductive = !!(entry && entry.unproductive) && !productive;
+  return {
+    date: entry && entry.date ? entry.date : '',
+    time: entry && entry.time ? entry.time : '',
+    duration: entry && entry.duration ? entry.duration : '',
+    priority: entry && entry.priority ? entry.priority : '',
+    productive,
+    unproductive,
+    content: entry && entry.content ? entry.content : '',
+    tasks: ((entry && entry.tasks) || []).map(task => normalizeTask(task))
+  };
+}
+
+function normalizeTask(task, level = 1) {
   const pinned = !!(task && (task.pinned || task.behavior === 'fixed'));
   return {
     text: escapeTaskText(task && task.text ? task.text : ''),
     done: !!(task && task.done),
-    hidden: !!(task && task.hidden),
     pinned,
-    behavior: pinned ? 'fixed' : normalizeTaskBehavior(task && task.behavior)
+    behavior: pinned ? 'fixed' : normalizeTaskBehavior(task && task.behavior),
+    children: level < 3 && task && Array.isArray(task.children) ? task.children.map(child => normalizeTask(child, level + 1)) : []
   };
 }
 
 function cloneEntries(entries) {
-  return (entries || []).map(e => ({
-    date: e.date || '',
-    time: e.time || '',
-    duration: e.duration || '',
-    priority: e.priority || '',
-    work: !!e.work,
-    content: e.content || '',
-    tasks: (e.tasks || []).map(normalizeTask)
-  }));
+  return (entries || []).map(normalizeEntry);
+}
+
+function pruneEmptyTasks(tasks, level = 1) {
+  if (!Array.isArray(tasks)) return [];
+  return sortTasksForDisplay(tasks.map(task => normalizeTask(task, level)), true)
+    .map(task => ({ ...task, children: pruneEmptyTasks(task.children, level + 1) }))
+    .filter(task => task.text);
+}
+
+function getTaskByPath(tasks, path) {
+  let list = tasks;
+  let task = null;
+  for (const rawIndex of path || []) {
+    const index = Number(rawIndex);
+    if (!Array.isArray(list) || !list[index]) return null;
+    task = list[index];
+    list = task.children;
+  }
+  return task;
 }
 
 function intFromInput(value) {
@@ -323,7 +405,8 @@ function parseScheduleLine(line) {
   let date = '';
   let time = '';
   let priority = '';
-  let work = false;
+  let productive = false;
+  let unproductive = false;
 
   let m = left.match(/^(\d{2,4}[\/\-]\d{1,2}[\/\-]\d{1,2})\s*[- ]\s*(\d{1,3}:\d{1,2})$/);
   if (m) {
@@ -341,10 +424,12 @@ function parseScheduleLine(line) {
     right = String(priorityMatch[2] || '').trim();
   }
 
-  const workMatch = right.match(/^(work|仕事|💼)(?:[_\s]+|$)(.*)$/i);
-  if (workMatch) {
-    work = true;
-    right = String(workMatch[2] || '').trim();
+  const kindMatch = right.match(/^(productive|生産|work|仕事|💼|unproductive|非生産)(?:[_\s]+|$)(.*)$/i);
+  if (kindMatch) {
+    const kind = String(kindMatch[1] || '').toLowerCase();
+    productive = /^(productive|生産|work|仕事|💼)$/i.test(kindMatch[1]);
+    unproductive = !productive && /^(unproductive|非生産)$/i.test(kindMatch[1]);
+    right = String(kindMatch[2] || '').trim();
   }
 
   let duration = '';
@@ -357,13 +442,14 @@ function parseScheduleLine(line) {
     }
   }
 
-  return { date, time, duration, priority, work, content: right, tasks: [] };
+  return normalizeEntry({ date, time, duration, priority, productive, unproductive, content: right, tasks: [] });
 }
 
 function parseBlock(source) {
-  const meta = { showHeader: false, title: '', preset: '' };
+  const meta = { showHeader: false, title: '', preset: '', syncId: '', planned: false, relativeDate: false };
   const entries = [];
   let currentEntry = null;
+  const taskStack = [];
   String(source || '').split(/\r?\n/).forEach(line => {
     const rawLine = String(line || '');
     const trimmed = rawLine.trim();
@@ -384,25 +470,51 @@ function parseBlock(source) {
       meta.preset = PRESETS[presetMatch[1]] ? presetMatch[1] : '';
       return;
     }
+    const syncIdMatch = trimmed.match(/^@(id|syncId)\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
+    if (syncIdMatch) {
+      meta.syncId = String(syncIdMatch[2] || '').trim();
+      return;
+    }
+    const plannedMatch = trimmed.match(/^@planned\s*[:=]\s*(on|off|true|false|1|0|yes|no)$/i);
+    if (plannedMatch) {
+      meta.planned = /^(on|true|1|yes)$/i.test(plannedMatch[1]);
+      return;
+    }
+    const relativeDateMatch = trimmed.match(/^@relativeDate\s*[:=]\s*(on|off|true|false|1|0|yes|no)$/i);
+    if (relativeDateMatch) {
+      meta.relativeDate = /^(on|true|1|yes)$/i.test(relativeDateMatch[1]);
+      return;
+    }
 
-    const taskMatch = rawLine.match(/^\s{2,}-\s*\[( |x|X)\]\s*(?:(@fixed|@hide|@hidden|@hideDone)\s+)?(.+)$/);
+    const taskMatch = rawLine.match(/^(\s+)-\s*\[( |x|X)\]\s*(?:(@fixed|@hide|@hidden|@hideDone)\s+)?(.+)$/);
     if (taskMatch && currentEntry) {
-      const tag = String(taskMatch[2] || '').toLowerCase();
-      currentEntry.tasks = currentEntry.tasks || [];
-      currentEntry.tasks.push({
-        text: escapeTaskText(taskMatch[3]),
-        done: /x/i.test(taskMatch[1]),
-        hidden: tag === '@hidden',
+      const indent = String(taskMatch[1] || '').length;
+      const level = Math.max(1, Math.min(3, Math.floor(indent / 2)));
+      const tag = String(taskMatch[3] || '').toLowerCase();
+      const task = normalizeTask({
+        text: escapeTaskText(taskMatch[4]),
+        done: /x/i.test(taskMatch[2]),
         pinned: tag === '@fixed',
-        behavior: tag === '@fixed' ? 'fixed' : (tag === '@hide' || tag === '@hidedone' || tag === '@hidden' ? 'hide' : 'move')
-      });
+        behavior: tag === '@fixed' ? 'fixed' : (tag ? 'hidden' : 'move')
+      }, level);
+      if (level === 1 || !taskStack[level - 2]) {
+        currentEntry.tasks = currentEntry.tasks || [];
+        currentEntry.tasks.push(task);
+      } else {
+        const parent = taskStack[level - 2];
+        parent.children = parent.children || [];
+        parent.children.push(task);
+      }
+      taskStack[level - 1] = task;
+      taskStack.length = level;
       return;
     }
 
     const parsed = parseScheduleLine(line);
     if (parsed) {
-      currentEntry = parsed;
-      entries.push(parsed);
+      currentEntry = normalizeEntry(parsed);
+      taskStack.length = 0;
+      entries.push(currentEntry);
     }
   });
   return { ...meta, entries };
@@ -416,27 +528,33 @@ function cleanMetaValue(value) {
   return String(value || '').replace(/[\r\n]/g, ' ').trim();
 }
 
-function taskToLine(task) {
-  const t = normalizeTask(task);
+function taskToLines(task, level = 1) {
+  const t = normalizeTask(task, level);
   if (!t.text) return '';
   const box = t.done ? 'x' : ' ';
-  const tag = t.hidden ? '@hidden ' : (t.pinned || t.behavior === 'fixed' ? '@fixed ' : (t.behavior === 'hide' ? '@hideDone ' : ''));
-  return `  - [${box}] ${tag}${t.text}`;
+  const tag = t.pinned || t.behavior === 'fixed' ? '@fixed ' : (t.behavior === 'hidden' ? '@hide ' : '');
+  const indent = '  '.repeat(Math.max(1, Math.min(3, level)));
+  const lines = [`${indent}- [${box}] ${tag}${t.text}`];
+  (t.children || []).map(child => taskToLines(child, level + 1)).filter(Boolean).forEach(line => lines.push(line));
+  return lines.join('\n');
 }
 
 function entryToLine(entry) {
+  entry = normalizeEntry(entry);
   const date = isoToLineDate(entry.date);
   const time = normalizeTime(entry.time || '');
   const duration = normalizeDuration(entry.duration || '');
   const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
-  const work = !!entry.work;
+  const productive = !!entry.productive;
+  const unproductive = !!entry.unproductive && !productive;
   const content = String(entry.content || '').trim();
   if (!time && !content && !(entry.tasks || []).length) return '';
   const left = date ? `${date}-${time || '00:00'}` : (time || '00:00');
-  const prefix = `${priority ? `${priority}_` : ''}${work ? 'work_' : ''}${duration ? `${duration}_` : ''}`;
+  const kind = productive ? 'productive_' : (unproductive ? 'unproductive_' : '');
+  const prefix = `${priority ? `${priority}_` : ''}${kind}${duration ? `${duration}_` : ''}`;
   const right = `${prefix}${content || '予定'}`;
   const lines = [`${left}｜${right}`];
-  (entry.tasks || []).map(taskToLine).filter(Boolean).forEach(line => lines.push(line));
+  pruneEmptyTasks(entry.tasks || []).map(task => taskToLines(task)).filter(Boolean).forEach(line => lines.push(line));
   return lines.join('\n');
 }
 
@@ -447,8 +565,12 @@ function entriesToSource(entries, blockOptions = {}) {
     const title = cleanMetaValue(blockOptions.title);
     if (title) lines.push(`@title=${title}`);
   }
+  const syncId = cleanMetaValue(blockOptions.syncId);
+  if (syncId) lines.push(`@syncId=${syncId}`);
   const preset = blockOptions.preset && PRESETS[blockOptions.preset] ? blockOptions.preset : '';
   if (preset) lines.push(`@preset=${preset}`);
+  if (blockOptions.planned) lines.push('@planned=true');
+  if (blockOptions.relativeDate) lines.push('@relativeDate=true');
   const body = entries.map(entryToLine).filter(Boolean);
   return [...lines, ...body].join('\n');
 }
@@ -456,6 +578,65 @@ function entriesToSource(entries, blockOptions = {}) {
 function buildCodeBlock(entries, blockOptions = {}) {
   const source = entriesToSource(entries, blockOptions);
   return `\`\`\`timeschedule\n${source}\n\`\`\``;
+}
+
+function generateSyncId() {
+  return `tsb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function generateSnapshotId() {
+  return `snap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeScheduleSnapshots(value) {
+  return Array.isArray(value) ? value
+    .filter(s => s && Array.isArray(s.entries))
+    .slice(0, 20)
+    .map(s => ({
+      snapshotId: cleanMetaValue(s.snapshotId) || generateSnapshotId(),
+      savedAt: cleanMetaValue(s.savedAt) || new Date().toISOString(),
+      label: cleanMetaValue(s.label) || 'Saved schedule',
+      entries: cloneEntries(s.entries),
+      options: {
+        showHeader: !!(s.options && s.options.showHeader),
+        title: cleanMetaValue(s.options && s.options.title),
+        preset: s.options && PRESETS[s.options.preset] ? s.options.preset : '',
+        planned: !!(s.options && s.options.planned),
+        relativeDate: !!(s.options && s.options.relativeDate)
+      },
+      originalSyncId: cleanMetaValue(s.originalSyncId)
+    })) : [];
+}
+
+function parseSyncBlock(source) {
+  const result = { path: '', id: '' };
+  String(source || '').split(/\r?\n/).forEach(line => {
+    const m = String(line || '').trim().match(/^(path|id)\s*:\s*(.+)$/i);
+    if (!m) return;
+    result[m[1].toLowerCase()] = String(m[2] || '').trim();
+  });
+  return result;
+}
+
+function findTimeScheduleBlockById(markdown, syncId) {
+  const id = String(syncId || '').trim();
+  if (!id) return null;
+  const lines = String(markdown || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^```timeschedule\s*$/.test(lines[i].trim())) continue;
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^```\s*$/.test(lines[j].trim())) {
+        const source = body.join('\n');
+        const parsed = parseBlock(source);
+        if (parsed.syncId === id) return { source, parsed };
+        i = j;
+        break;
+      }
+      body.push(lines[j]);
+    }
+  }
+  return null;
 }
 
 function getColors(settings, presetOverride) {
@@ -478,11 +659,20 @@ function applyColorVars(el, settings, presetOverride) {
   el.style.setProperty('--tsb-text', c.text);
 }
 
+function isInteractiveTarget(event) {
+  return !!(event && event.target && event.target.closest && event.target.closest('button,input,select,textarea,a'));
+}
+
 function renderSchedule(container, entries, settings, presetOverride, options = {}) {
   container.empty();
   container.addClass('tsb-schedule');
   container.toggleClass('tsb-compact', !!settings.compact);
   applyColorVars(container, settings, presetOverride);
+  const expandedState = options.expandedState || new Map();
+  const collapsedState = options.collapsedState || new Map();
+  const blockKey = options.blockKey || options.syncId || '';
+  const isBlockCollapsed = !!(blockKey && collapsedState.get(blockKey));
+  container.toggleClass('is-collapsed', isBlockCollapsed);
 
   if (options.editButton && typeof options.onEdit === 'function') {
     const chrome = container.createDiv({ cls: 'tsb-box-actions' });
@@ -492,23 +682,52 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
       event.stopPropagation();
       options.onEdit();
     };
+    if (options.syncId && options.sourcePath) {
+      const copyBtn = chrome.createEl('button', { text: '同期用コピー', cls: 'tsb-edit-button' });
+      copyBtn.onclick = async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const text = `\`\`\`timeschedule-sync\npath: ${options.sourcePath}\nid: ${options.syncId}\n\`\`\``;
+        try {
+          await navigator.clipboard.writeText(text);
+          new Notice('同期表示ブロックをコピーしました。');
+        } catch (e) {
+          new Notice('コピーできませんでした。同期IDを確認してください。');
+        }
+      };
+    }
   }
 
-  const valid = (entries || []).filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
-  const workMinutes = valid.reduce((sum, entry) => sum + (entry.work ? durationToMinutes(entry.duration) : 0), 0);
+  const valid = (entries || []).map(normalizeEntry).filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
+  const productiveMinutes = valid.reduce((sum, entry) => sum + (entry.productive ? durationToMinutes(entry.duration) : 0), 0);
+  const unproductiveMinutes = valid.reduce((sum, entry) => sum + (entry.unproductive ? durationToMinutes(entry.duration) : 0), 0);
 
-  if (options.showHeader || workMinutes > 0) {
+  if (options.showHeader || productiveMinutes > 0 || unproductiveMinutes > 0) {
     const header = container.createDiv({ cls: 'tsb-header' });
+    header.setAttribute('role', 'button');
+    header.setAttribute('title', 'クリックで折りたたみ');
+    header.onclick = (event) => {
+      if (event.target && event.target.closest && event.target.closest('button,input,select,textarea,a')) return;
+      const next = !container.hasClass('is-collapsed');
+      container.toggleClass('is-collapsed', next);
+      if (blockKey) collapsedState.set(blockKey, next);
+    };
     if (options.showHeader) {
       header.createSpan({ cls: 'tsb-header-title', text: cleanMetaValue(options.title) || 'スケジュール' });
     }
-    if (workMinutes > 0) {
-      header.createSpan({ cls: 'tsb-work-summary', text: `仕事予定時間 ${minutesToHHMM(workMinutes)}` });
+    if (productiveMinutes > 0 || unproductiveMinutes > 0) {
+      const summary = header.createDiv({ cls: 'tsb-summary-lines' });
+      const productiveLabel = options.planned ? '生産予定時間' : '生産時間';
+      const unproductiveLabel = options.planned ? '非生産予定時間' : '非生産時間';
+      if (productiveMinutes > 0) summary.createSpan({ cls: 'tsb-work-summary', text: `${productiveLabel} ${minutesToHHMM(productiveMinutes)}` });
+      if (unproductiveMinutes > 0) summary.createSpan({ cls: 'tsb-work-summary', text: `${unproductiveLabel} ${minutesToHHMM(unproductiveMinutes)}` });
     }
   }
 
+  const body = container.createDiv({ cls: 'tsb-body' });
+
   if (!valid.length) {
-    const empty = container.createDiv({ cls: 'tsb-empty', text: 'No schedule items yet.' });
+    const empty = body.createDiv({ cls: 'tsb-empty', text: 'No schedule items yet.' });
     return empty;
   }
 
@@ -516,23 +735,27 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   valid.forEach((entry, entryIndex) => {
     const dateKey = toIsoDate(entry.date || '');
     if (settings.groupByDate && dateKey && dateKey !== previousDateKey) {
-      const group = container.createDiv({ cls: 'tsb-date-heading' });
+      const group = body.createDiv({ cls: 'tsb-date-heading' });
       group.setText(dateKey.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3'));
       previousDateKey = dateKey;
     }
 
     const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
-    const rowWrap = container.createDiv({ cls: 'tsb-row-wrap' });
-    const row = rowWrap.createDiv({ cls: `tsb-row ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.work ? 'tsb-work-row' : ''}` });
-    if ((entry.tasks || []).some(t => !t.hidden)) row.addClass('tsb-has-tasks');
+    const rowWrap = body.createDiv({ cls: 'tsb-row-wrap' });
+    entry = normalizeEntry(entry);
+    const row = rowWrap.createDiv({ cls: `tsb-row ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.productive ? 'tsb-work-row' : ''} ${entry.unproductive ? 'tsb-unproductive-row' : ''}` });
     if (settings.showDateBadge && entry.date) {
-      row.createSpan({ cls: 'tsb-date-badge', text: isoToDay(entry.date) });
+      row.createSpan({ cls: `tsb-date-badge ${options.relativeDate ? 'tsb-relative-date' : ''}`, text: options.relativeDate ? relativeDateLabel(entry.date) : isoToDay(entry.date) });
     }
     const timeWrap = row.createSpan({ cls: 'tsb-time-wrap' });
     timeWrap.createSpan({ cls: 'tsb-time-badge', text: displayTimeRange(entry) });
+    const allTasks = entry.tasks || [];
+    const visibleTasks = sortTasksForDisplay(allTasks).filter(task => task.text);
+    row.createSpan({ cls: `tsb-task-marker ${visibleTasks.length ? 'has-tasks' : 'no-tasks'}`, text: visibleTasks.length ? '●' : '○' });
     row.createSpan({ cls: 'tsb-content', text: String(entry.content || '予定').trim() });
     const meta = row.createDiv({ cls: 'tsb-right-meta' });
-    if (entry.work) meta.createSpan({ cls: 'tsb-work-badge', text: '仕事' });
+    if (entry.productive) meta.createSpan({ cls: 'tsb-work-badge', text: '生産' });
+    if (entry.unproductive) meta.createSpan({ cls: 'tsb-unproductive-badge', text: '非生産' });
     if (priority) {
       meta.createSpan({ cls: `tsb-priority-badge tsb-priority-badge-${priority.length}`, text: priority });
     }
@@ -540,67 +763,204 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
       meta.createSpan({ cls: 'tsb-duration-badge', text: normalizeDuration(entry.duration) });
     }
 
-    const allTasks = entry.tasks || [];
-    const visibleTasks = sortTasksForDisplay(allTasks);
-    const hiddenTasks = allTasks.map((task, taskIndex) => ({ task, taskIndex })).filter(x => x.task.hidden);
-    if (visibleTasks.length || hiddenTasks.length) {
-      const tasksEl = rowWrap.createDiv({ cls: 'tsb-tasks is-collapsed' });
-      const toggle = meta.createEl('button', { text: '▾', cls: 'tsb-task-toggle' });
-      toggle.type = 'button';
-      toggle.setAttribute('title', '子タスクを開閉');
+    if (visibleTasks.length) {
+      row.addClass('tsb-has-tasks');
+      const entryKey = `${blockKey || 'block'}:${entryIndex}`;
+      const startExpanded = !!expandedState.get(entryKey);
+      const tasksEl = rowWrap.createDiv({ cls: `tsb-tasks ${startExpanded ? '' : 'is-collapsed'}` });
       const toggleTasks = () => {
         const collapsed = !tasksEl.hasClass('is-collapsed');
         tasksEl.toggleClass('is-collapsed', collapsed);
-        toggle.setText(collapsed ? '▾' : '▴');
-      };
-      toggle.onclick = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleTasks();
+        expandedState.set(entryKey, !collapsed);
       };
       row.onclick = (event) => {
-        if (event.target && event.target.closest && event.target.closest('button,input,a')) return;
+        if (isInteractiveTarget(event)) return;
         toggleTasks();
       };
-      visibleTasks.forEach((task) => {
-        const originalIndex = allTasks.indexOf(task);
-        const taskRow = tasksEl.createDiv({ cls: `tsb-task ${task.done ? 'is-done' : ''} ${task.behavior === 'fixed' || task.pinned ? 'is-fixed' : ''}` });
-        const cb = taskRow.createEl('input', { type: 'checkbox' });
-        cb.checked = !!task.done;
-        cb.onchange = (event) => {
-          event.stopPropagation();
-          if (typeof options.onTaskToggle === 'function') {
-            options.onTaskToggle(entryIndex, originalIndex, !!cb.checked);
-          }
-        };
-        taskRow.createSpan({ cls: 'tsb-task-text', text: task.text });
-        if (task.behavior === 'fixed' || task.pinned) taskRow.createSpan({ cls: 'tsb-task-tag', text: '固定' });
-        if (task.behavior === 'hide') taskRow.createSpan({ cls: 'tsb-task-tag', text: '完了で非表示' });
-      });
-      if (hiddenTasks.length) {
-        const hiddenWrap = tasksEl.createDiv({ cls: 'tsb-render-hidden is-collapsed' });
-        const hiddenToggle = tasksEl.createEl('button', { text: '非表示タスクを表示', cls: 'tsb-mini-button tsb-hidden-toggle' });
-        hiddenToggle.type = 'button';
-        hiddenToggle.onclick = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const collapsed = !hiddenWrap.hasClass('is-collapsed');
-          hiddenWrap.toggleClass('is-collapsed', collapsed);
-          hiddenToggle.setText(collapsed ? '非表示タスクを表示' : '非表示タスクを隠す');
-        };
-        hiddenTasks.forEach(({ task, taskIndex }) => {
-          const hr = hiddenWrap.createDiv({ cls: 'tsb-hidden-task' });
-          hr.createSpan({ text: task.text || '無題タスク' });
-          const restore = hr.createEl('button', { text: '戻す', cls: 'tsb-mini-button' });
-          restore.type = 'button';
-          restore.onclick = (event) => {
-            event.preventDefault();
+      const renderTaskRows = (taskList, level, parentPath, parentEl) => {
+        sortTasksForDisplay(taskList).filter(task => task.text).forEach((task) => {
+          const originalIndex = taskList.indexOf(task);
+          const taskPath = [...parentPath, originalIndex];
+          const hasChildren = (task.children || []).some(child => child && child.text && !(child.done && normalizeTaskBehavior(child.behavior) === 'hidden'));
+          const taskNode = parentEl.createDiv({ cls: 'tsb-task-node' });
+          const taskRow = taskNode.createDiv({ cls: `tsb-task ${task.done ? 'is-done' : ''} ${task.behavior === 'fixed' || task.pinned ? 'is-fixed' : ''} ${hasChildren ? 'tsb-task-has-children' : ''}` });
+          taskRow.style.setProperty('--tsb-task-level', String(level - 1));
+          const cb = taskRow.createEl('input', { type: 'checkbox' });
+          cb.checked = !!task.done;
+          cb.disabled = typeof options.onTaskToggle !== 'function';
+          cb.onclick = (event) => event.stopPropagation();
+          cb.onchange = (event) => {
             event.stopPropagation();
-            if (typeof options.onTaskRestore === 'function') options.onTaskRestore(entryIndex, taskIndex);
+            if (typeof options.onTaskToggle === 'function') {
+              expandedState.set(entryKey, true);
+              if ((task.children || []).length) expandedState.set(`${entryKey}:task:${escapeTaskText(task.text)}`, true);
+              options.onTaskToggle(entryIndex, taskPath, !!cb.checked);
+            }
           };
+          taskRow.createSpan({ cls: 'tsb-task-text', text: task.text });
+          if (task.pinned) taskRow.createSpan({ cls: 'tsb-task-tag', text: '固定' });
+          if (task.behavior === 'hidden') taskRow.createSpan({ cls: 'tsb-task-tag', text: '非表示' });
+          if (hasChildren) {
+            const childKey = `${entryKey}:task:${escapeTaskText(task.text)}`;
+            const childExpanded = !!expandedState.get(childKey);
+            taskRow.onclick = (event) => {
+              if (isInteractiveTarget(event)) return;
+              const collapsed = !childrenEl.hasClass('is-collapsed');
+              childrenEl.toggleClass('is-collapsed', collapsed);
+              expandedState.set(childKey, !collapsed);
+            };
+            const childrenEl = taskNode.createDiv({ cls: `tsb-task-children ${childExpanded ? '' : 'is-collapsed'}` });
+            renderTaskRows(task.children, level + 1, taskPath, childrenEl);
+          }
         });
-      }
+      };
+      renderTaskRows(allTasks, 1, [], tasksEl);
     }
+  });
+}
+
+function parseDiffBlock(source) {
+  const result = { date: todayISO(), scope: 'file' };
+  String(source || '').split(/\r?\n/).forEach(line => {
+    const m = String(line || '').trim().match(/^(date|scope)\s*[:=]\s*(.+)$/i);
+    if (!m) return;
+    const key = m[1].toLowerCase();
+    const value = String(m[2] || '').trim();
+    if (key === 'date') result.date = toIsoDate(value) || todayISO();
+    if (key === 'scope') result.scope = value.toLowerCase() === 'vault' ? 'vault' : 'file';
+  });
+  return result;
+}
+
+function buildDiffCodeBlock(options = {}) {
+  const date = toIsoDate(options.date) || todayISO();
+  const scope = options.scope === 'vault' ? 'vault' : 'file';
+  return `\`\`\`timeschedule-diff\ndate=${date}\nscope=${scope}\n\`\`\``;
+}
+
+function emptyDiffTotals() {
+  return { plannedProductive: 0, actualProductive: 0, plannedUnproductive: 0, actualUnproductive: 0 };
+}
+
+function addDiffTotals(target, source) {
+  target.plannedProductive += source.plannedProductive || 0;
+  target.actualProductive += source.actualProductive || 0;
+  target.plannedUnproductive += source.plannedUnproductive || 0;
+  target.actualUnproductive += source.actualUnproductive || 0;
+  return target;
+}
+
+function collectDiffTotalsFromMarkdown(markdown, date) {
+  const totals = emptyDiffTotals();
+  const lines = String(markdown || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^```timeschedule\s*$/.test(lines[i].trim())) continue;
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^```\s*$/.test(lines[j].trim())) {
+        const parsed = parseBlock(body.join('\n'));
+        parsed.entries.forEach(entry => {
+          const e = normalizeEntry(entry);
+          if (toIsoDate(e.date) !== date) return;
+          const minutes = durationToMinutes(e.duration);
+          if (e.productive) {
+            if (parsed.planned) totals.plannedProductive += minutes;
+            else totals.actualProductive += minutes;
+          }
+          if (e.unproductive) {
+            if (parsed.planned) totals.plannedUnproductive += minutes;
+            else totals.actualUnproductive += minutes;
+          }
+        });
+        i = j;
+        break;
+      }
+      body.push(lines[j]);
+    }
+  }
+  return totals;
+}
+
+async function calculateDiffTotals(app, options = {}) {
+  const date = toIsoDate(options.date) || todayISO();
+  const scope = options.scope === 'vault' ? 'vault' : 'file';
+  const totals = emptyDiffTotals();
+  let scanned = 0;
+  if (scope === 'vault') {
+    const files = (app.vault.getMarkdownFiles ? app.vault.getMarkdownFiles() : []).filter(file => !file.stat || !file.stat.size || file.stat.size <= 2000000);
+    for (const file of files) {
+      const markdown = await app.vault.cachedRead(file);
+      if (!markdown.includes('```timeschedule')) continue;
+      addDiffTotals(totals, collectDiffTotalsFromMarkdown(markdown, date));
+      scanned += 1;
+      if (scanned >= 500) break;
+    }
+  } else if (typeof options.markdown === 'string') {
+    addDiffTotals(totals, collectDiffTotalsFromMarkdown(options.markdown, date));
+    scanned = 1;
+  } else if (options.sourcePath) {
+    const file = app.vault.getAbstractFileByPath(options.sourcePath);
+    if (file) {
+      const markdown = await app.vault.cachedRead(file);
+      addDiffTotals(totals, collectDiffTotalsFromMarkdown(markdown, date));
+      scanned = 1;
+    }
+  }
+  return { date, scope, scanned, totals };
+}
+
+function formatDiffDuration(minutes) {
+  const total = Math.round(Number(minutes) || 0);
+  if (!total) return '0m';
+  const sign = total > 0 ? '+' : '-';
+  return `${sign}${minutesToDuration(Math.abs(total))}`;
+}
+
+function renderDiffBox(container, result, options = {}) {
+  container.empty();
+  container.addClass('tsb-diff-box');
+  const totals = result.totals || emptyDiffTotals();
+  const header = container.createDiv({ cls: 'tsb-diff-header' });
+  header.createDiv({ cls: 'tsb-diff-title', text: 'timex difference' });
+  header.createDiv({ cls: 'tsb-diff-meta', text: `${result.date} / ${result.scope === 'vault' ? 'vault全体' : 'このmd'}` });
+  if (typeof options.onEdit === 'function') {
+    const edit = header.createEl('button', { text: '設定', cls: 'tsb-edit-button' });
+    edit.type = 'button';
+    edit.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onEdit();
+    };
+  }
+  const sections = [
+    {
+      title: '生産',
+      cls: 'is-productive',
+      rows: [
+        ['生産予定', totals.plannedProductive],
+        ['生産実績', totals.actualProductive],
+        ['生産差分', totals.actualProductive - totals.plannedProductive, true]
+      ]
+    },
+    {
+      title: '非生産',
+      cls: 'is-unproductive',
+      rows: [
+        ['非生産予定', totals.plannedUnproductive],
+        ['非生産実績', totals.actualUnproductive],
+        ['非生産差分', totals.actualUnproductive - totals.plannedUnproductive, true]
+      ]
+    }
+  ];
+  const grid = container.createDiv({ cls: 'tsb-diff-grid' });
+  sections.forEach((section) => {
+    const sectionEl = grid.createDiv({ cls: `tsb-diff-section ${section.cls}` });
+    sectionEl.createDiv({ cls: 'tsb-diff-section-title', text: section.title });
+    section.rows.forEach(([label, value, isDiff]) => {
+      const row = sectionEl.createDiv({ cls: `tsb-diff-row ${isDiff ? 'is-diff' : ''}` });
+      row.createSpan({ cls: 'tsb-diff-label', text: label });
+      row.createSpan({ cls: 'tsb-diff-value', text: isDiff ? formatDiffDuration(value) : (minutesToDuration(value) || '0m') });
+    });
   });
 }
 
@@ -611,6 +971,31 @@ function findCurrentTimeScheduleBlock(editor) {
   let start = -1;
   for (let i = cursor.line; i >= 0; i--) {
     if (/^```timeschedule\s*$/.test(editor.getLine(i).trim())) {
+      start = i;
+      break;
+    }
+    if (/^```/.test(editor.getLine(i).trim()) && i !== cursor.line) break;
+  }
+  if (start < 0) return null;
+  let end = -1;
+  for (let i = start + 1; i <= last; i++) {
+    if (/^```\s*$/.test(editor.getLine(i).trim())) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0 || cursor.line > end) return null;
+  const lines = [];
+  for (let i = start + 1; i < end; i++) lines.push(editor.getLine(i));
+  return { start, end, source: lines.join('\n') };
+}
+
+function findCurrentDiffBlock(editor) {
+  const cursor = editor.getCursor();
+  const last = editor.lastLine();
+  let start = -1;
+  for (let i = cursor.line; i >= 0; i--) {
+    if (/^```timeschedule-diff\s*$/.test(editor.getLine(i).trim())) {
       start = i;
       break;
     }
@@ -672,9 +1057,13 @@ function replaceBlock(editor, block, markdown) {
   if (block) {
     const toLine = Math.min(block.end + 1, editor.lastLine() + 1);
     editor.replaceRange(`${markdown}\n`, { line: block.start, ch: 0 }, { line: toLine, ch: 0 });
+    const lineCount = String(markdown).split(/\r?\n/).length;
+    return { start: block.start, end: block.start + lineCount - 1, source: String(markdown).replace(/^```timeschedule\s*\n/, '').replace(/\n```\s*$/, '') };
   } else {
     const cursor = editor.getCursor();
     editor.replaceRange(`${markdown}\n`, cursor);
+    const lineCount = String(markdown).split(/\r?\n/).length;
+    return { start: cursor.line, end: cursor.line + lineCount - 1, source: String(markdown).replace(/^```timeschedule\s*\n/, '').replace(/\n```\s*$/, '') };
   }
 }
 
@@ -693,22 +1082,29 @@ class TimeScheduleBuilderModal extends Modal {
     this.entries = parsed ? parsed.entries : this.defaultEntries();
     this.headerEnabled = parsed ? !!parsed.showHeader : false;
     this.headerTitle = parsed ? cleanMetaValue(parsed.title) : '';
+    this.syncId = parsed ? cleanMetaValue(parsed.syncId) : '';
+    this.plannedMode = parsed ? !!parsed.planned : false;
+    this.relativeDateMode = parsed ? !!parsed.relativeDate : false;
     this.previewPreset = parsed && parsed.preset ? parsed.preset : (plugin.settings.preset || 'softBlue');
     this.simpleTimeMode = !!plugin.settings.simpleTimeMode;
     this.followTimeMode = !!plugin.settings.followTimeMode;
+    this.taskDisplayMode = 'open';
+    this.previewCollapsed = isMobileLayout();
+    this.mobileExpandedRowIndex = 0;
   }
 
   defaultEntries() {
     const d = todayISO();
     return [
-      { date: d, priority: '', work: false, time: currentTimeHHMM(), duration: '', content: '', tasks: [] },
-      { date: d, priority: '', work: false, time: '', duration: '', content: '', tasks: [] },
-      { date: d, priority: '', work: false, time: '', duration: '', content: '', tasks: [] }
+      { date: d, priority: '', productive: false, unproductive: false, time: currentTimeHHMM(), duration: '', content: '', tasks: [] },
+      { date: d, priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] },
+      { date: d, priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }
     ];
   }
 
   onOpen() {
     this.modalEl.addClass('tsb-wide-modal');
+    this.modalEl.addClass('tsb-builder-modal-shell');
     this.render();
   }
 
@@ -716,10 +1112,42 @@ class TimeScheduleBuilderModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass('tsb-builder-modal');
+    const mobileMode = isMobileLayout();
+    this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
+    contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011' : ''}` });
 
-    contentEl.createEl('h2', { text: this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule' });
+    rootEl.createEl('h2', { text: this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule' });
 
-    const toolbar = contentEl.createDiv({ cls: 'tsb-builder-toolbar' });
+    const createSnapshotBar = () => {
+      const snapshots = this.plugin.getScheduleSnapshots();
+      const snapshotBar = rootEl.createDiv({ cls: `tsb-snapshot-bar ${mobileMode ? 'tsb-mobile-state-chips' : ''}` });
+      const snapshotBtn = snapshotBar.createEl('button', { text: '状態保存' });
+      snapshotBtn.type = 'button';
+      snapshotBtn.onclick = async () => this.saveSnapshot();
+      const snapshotSelect = snapshotBar.createEl('select');
+      snapshotSelect.setAttribute('aria-label', '保存状態');
+      snapshotSelect.createEl('option', { value: '', text: snapshots.length ? '保存状態を選択' : '保存状態なし' });
+      snapshots.forEach(snapshot => {
+        snapshotSelect.createEl('option', { value: snapshot.snapshotId, text: snapshot.label });
+      });
+      const restoreBtn = snapshotBar.createEl('button', { text: '復元' });
+      restoreBtn.type = 'button';
+      restoreBtn.disabled = !snapshots.length;
+      restoreBtn.onclick = () => {
+        const snapshot = this.plugin.getScheduleSnapshots().find(s => s.snapshotId === snapshotSelect.value);
+        if (!snapshot) {
+          new Notice('復元する保存状態を選択してください。');
+          return;
+        }
+        this.restoreSnapshot(snapshot);
+      };
+    };
+    if (mobileMode) createSnapshotBar();
+
+    const toolbarHost = mobileMode ? rootEl.createEl('details', { cls: 'tsb-mobile-meta-compact tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011' }) : rootEl;
+    if (mobileMode) toolbarHost.createEl('summary', { text: '詳細設定' });
+    const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
     modeWrap.createEl('label', { text: 'Mode' });
     const modeSelect = modeWrap.createEl('select');
@@ -744,11 +1172,17 @@ class TimeScheduleBuilderModal extends Modal {
         this.entries = parsed.entries;
         this.headerEnabled = !!parsed.showHeader;
         this.headerTitle = cleanMetaValue(parsed.title);
+        this.syncId = cleanMetaValue(parsed.syncId);
+        this.plannedMode = !!parsed.planned;
+        this.relativeDateMode = !!parsed.relativeDate;
         this.previewPreset = parsed.preset || this.previewPreset;
       } else {
         this.entries = this.defaultEntries();
         this.headerEnabled = false;
         this.headerTitle = '';
+        this.syncId = '';
+        this.plannedMode = false;
+        this.relativeDateMode = false;
         this.previewPreset = this.plugin.settings.preset || 'softBlue';
       }
       this.render();
@@ -768,6 +1202,9 @@ class TimeScheduleBuilderModal extends Modal {
         this.entries = parsed.entries;
         this.headerEnabled = !!parsed.showHeader;
         this.headerTitle = cleanMetaValue(parsed.title);
+        this.syncId = cleanMetaValue(parsed.syncId);
+        this.plannedMode = !!parsed.planned;
+        this.relativeDateMode = !!parsed.relativeDate;
         this.previewPreset = parsed.preset || this.previewPreset;
         this.render();
       };
@@ -807,15 +1244,22 @@ class TimeScheduleBuilderModal extends Modal {
     this.headerToggleInput = headerToggle;
     this.headerTitleInput = titleInput;
 
+    const syncWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
+    syncWrap.createEl('label', { text: '同期ID' });
+    const syncInput = syncWrap.createEl('input', { type: 'text', placeholder: '空なら保存時に自動生成' });
+    syncInput.value = this.syncId || '';
+    syncInput.addEventListener('input', () => {
+      this.syncId = cleanMetaValue(syncInput.value);
+      this.updatePreview();
+    });
+    this.syncIdInput = syncInput;
+
     const iconToggles = toolbar.createDiv({ cls: 'tsb-icon-toggles' });
     const simpleTimeBtn = iconToggles.createEl('button', { text: '⏱', cls: `tsb-icon-toggle ${this.simpleTimeMode ? 'is-active' : ''}` });
     simpleTimeBtn.setAttribute('title', '簡易時間設定: 分を00/15/30/45から選ぶ');
     simpleTimeBtn.onclick = async () => {
       this.syncEntriesFromInputs();
       this.simpleTimeMode = !this.simpleTimeMode;
-      if (this.simpleTimeMode) {
-        this.entries.forEach(e => { if (e.time) e.time = quantizeTimeToQuarter(e.time); });
-      }
       this.plugin.settings.simpleTimeMode = this.simpleTimeMode;
       await this.plugin.saveSettings();
       this.render();
@@ -830,21 +1274,58 @@ class TimeScheduleBuilderModal extends Modal {
       await this.plugin.saveSettings();
       this.render();
     };
+    const plannedBtn = iconToggles.createEl('button', { text: '予', cls: `tsb-icon-toggle ${this.plannedMode ? 'is-active' : ''}` });
+    plannedBtn.type = 'button';
+    plannedBtn.setAttribute('title', '予定ラベル: 生産予定時間 / 非生産予定時間');
+    plannedBtn.onclick = () => {
+      this.syncEntriesFromInputs();
+      this.plannedMode = !this.plannedMode;
+      plannedBtn.toggleClass('is-active', this.plannedMode);
+      this.updatePreview();
+    };
+    const relativeDateBtn = iconToggles.createEl('button', { text: '相', cls: `tsb-icon-toggle ${this.relativeDateMode ? 'is-active' : ''}` });
+    relativeDateBtn.type = 'button';
+    relativeDateBtn.setAttribute('title', '相対日付: 今日/明日/昨日/+2/-2');
+    relativeDateBtn.onclick = () => {
+      this.syncEntriesFromInputs();
+      this.relativeDateMode = !this.relativeDateMode;
+      relativeDateBtn.toggleClass('is-active', this.relativeDateMode);
+      this.updatePreview();
+    };
 
-    const help = contentEl.createDiv({ cls: 'tsb-builder-help' });
-    help.setText('日付は今日が既定。⏱で00/15/30/45。🔗で下行の開始を上行の終了に連動。💼で仕事時間に集計。時刻は26:00のような日付繰越にも対応。');
+    const taskModeWrap = toolbar.createDiv({ cls: 'tsb-task-mode-switch' });
+    const openTaskBtn = taskModeWrap.createEl('button', { text: '未完了表示', cls: `tsb-mini-button ${this.taskDisplayMode !== 'done' ? 'is-active' : ''}` });
+    openTaskBtn.type = 'button';
+    openTaskBtn.onclick = () => {
+      this.syncEntriesFromInputs();
+      this.taskDisplayMode = 'open';
+      this.render();
+    };
+    const doneTaskBtn = taskModeWrap.createEl('button', { text: '完了表示', cls: `tsb-mini-button ${this.taskDisplayMode === 'done' ? 'is-active' : ''}` });
+    doneTaskBtn.type = 'button';
+    doneTaskBtn.onclick = () => {
+      this.syncEntriesFromInputs();
+      this.taskDisplayMode = 'done';
+      this.render();
+    };
 
-    this.table = contentEl.createDiv({ cls: 'tsb-form-table' });
+    const help = rootEl.createDiv({ cls: 'tsb-builder-help' });
+    help.setText('日付は今日が既定。⏱で00/15/30/45。🔗で下行の開始と上行の終了を連動。生/非で予定時間を集計。時刻は26:00のような日付繰越にも対応。');
+
+    if (!mobileMode) createSnapshotBar();
+
+    this.table = rootEl.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
     this.renderRows();
 
-    const actions = contentEl.createDiv({ cls: 'tsb-builder-actions' });
+    const actions = rootEl.createDiv({ cls: 'tsb-builder-actions' });
     const addBtn = actions.createEl('button', { text: '+ 行を追加' });
     addBtn.onclick = () => {
       this.syncEntriesFromInputs();
       if (this.followTimeMode) this.applyFollowTimes();
       const prev = this.entries[this.entries.length - 1] || null;
       const inheritedStart = this.followTimeMode && prev ? this.entryEndTime(prev) : '';
-      this.entries.push({ date: todayISO(), priority: '', work: false, time: inheritedStart, duration: '', content: '', tasks: [] });
+      this.entries.push({ date: todayISO(), priority: '', productive: false, unproductive: false, time: inheritedStart, duration: '', content: '', tasks: [] });
+      this.mobileExpandedRowIndex = this.entries.length - 1;
       if (this.followTimeMode) this.applyFollowTimes();
       this.render();
     };
@@ -861,53 +1342,182 @@ class TimeScheduleBuilderModal extends Modal {
     clearEmptyBtn.onclick = () => {
       this.syncEntriesFromInputs();
       this.entries = this.entries.filter(e => normalizeTime(e.time) || String(e.duration || '').trim() || String(e.content || '').trim());
-      if (!this.entries.length) this.entries = [{ date: todayISO(), priority: '', work: false, time: '', duration: '', content: '', tasks: [] }];
+      if (!this.entries.length) this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }];
+      this.mobileExpandedRowIndex = this.entries.length ? 0 : null;
       this.render();
     };
 
     const clearAllBtn = actions.createEl('button', { text: '全行クリア', cls: 'tsb-danger' });
     clearAllBtn.onclick = () => {
-      this.entries = [{ date: todayISO(), priority: '', work: false, time: '', duration: '', content: '', tasks: [] }];
+      this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }];
+      this.mobileExpandedRowIndex = 0;
       this.render();
     };
 
-    contentEl.createEl('h3', { text: 'Preview' });
-    this.previewEl = contentEl.createDiv({ cls: 'tsb-modal-preview' });
+    const previewHeader = rootEl.createDiv({ cls: 'tsb-preview-header' });
+    previewHeader.createEl('h3', { text: 'Preview' });
+    const previewToggle = previewHeader.createEl('button', { text: this.previewCollapsed ? '表示' : '隠す', cls: 'tsb-mini-button' });
+    previewToggle.type = 'button';
+    this.previewEl = rootEl.createDiv({ cls: `tsb-modal-preview ${this.previewCollapsed ? 'is-collapsed' : ''}` });
+    previewToggle.onclick = () => {
+      this.previewCollapsed = !this.previewCollapsed;
+      this.previewEl.toggleClass('is-collapsed', this.previewCollapsed);
+      previewToggle.setText(this.previewCollapsed ? '表示' : '隠す');
+    };
     this.updatePreview();
 
-    const footer = contentEl.createDiv({ cls: 'tsb-footer-actions' });
-    const saveBtn = footer.createEl('button', { text: this.mode === 'edit' ? '更新する' : '挿入する', cls: 'mod-cta' });
-    saveBtn.onclick = async () => {
-      this.syncEntriesFromInputs();
-      if (this.followTimeMode) this.applyFollowTimes();
-      const sourceEntries = this.entries
-        .map(e => ({ ...e, tasks: (e.tasks || []).map(normalizeTask).filter(t => t.text) }))
-        .filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
-      if (!sourceEntries.length) {
-        new Notice('予定が空です。時刻か内容を入力してください。');
-        return;
-      }
-      this.plugin.settings.preset = this.previewPreset;
-      await this.plugin.saveSettings();
-      const markdown = buildCodeBlock(sourceEntries, { showHeader: !!this.headerEnabled, title: this.headerTitle, preset: this.previewPreset });
-      replaceBlock(this.editor, this.mode === 'edit' ? this.currentBlock : null, markdown);
-      new Notice(this.mode === 'edit' ? 'Time schedule updated.' : 'Time schedule inserted.');
-      this.close();
-    };
+    const footer = rootEl.createDiv({ cls: 'tsb-footer-actions' });
+    const saveBtn = footer.createEl('button', { text: '保存', cls: 'mod-cta' });
+    saveBtn.onclick = async () => this.saveSchedule();
 
-    const cancelBtn = footer.createEl('button', { text: 'キャンセル' });
-    cancelBtn.onclick = () => this.close();
+    const closeBtn = footer.createEl('button', { text: '閉じる' });
+    closeBtn.onclick = () => this.close();
+  }
+
+  getSaveEntries() {
+    return (this.entries || [])
+      .map(e => ({ ...e, tasks: pruneEmptyTasks(e.tasks || []) }))
+      .filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
+  }
+
+  getBlockOptions(syncId) {
+    return {
+      showHeader: !!this.headerEnabled,
+      title: this.headerTitle,
+      preset: this.previewPreset,
+      syncId,
+      planned: this.plannedMode,
+      relativeDate: this.relativeDateMode
+    };
+  }
+
+  async saveSchedule() {
+    this.syncEntriesFromInputs();
+    if (this.followTimeMode) this.applyFollowTimes();
+    if (!this.syncId) this.syncId = generateSyncId();
+    const sourceEntries = this.getSaveEntries();
+    if (!sourceEntries.length) {
+      new Notice('予定が空です。時刻か内容を入力してください。');
+      return;
+    }
+    this.plugin.settings.preset = this.previewPreset;
+    await this.plugin.saveSettings();
+    const markdown = buildCodeBlock(sourceEntries, this.getBlockOptions(this.syncId));
+    const savedBlock = replaceBlock(this.editor, this.mode === 'edit' ? this.currentBlock : null, markdown);
+    this.currentBlock = savedBlock;
+    this.mode = 'edit';
+    this.allBlocks = this.editor ? findAllTimeScheduleBlocks(this.editor) : [];
+    if (this.syncIdInput) this.syncIdInput.value = this.syncId;
+    new Notice('Time schedule saved.');
+  }
+
+  async saveSnapshot() {
+    this.syncEntriesFromInputs();
+    if (this.followTimeMode) this.applyFollowTimes();
+    const sourceEntries = this.getSaveEntries();
+    if (!sourceEntries.length) {
+      new Notice('保存する予定がありません。');
+      return;
+    }
+    const first = sourceEntries.find(e => String(e.content || '').trim());
+    const labelBase = cleanMetaValue(this.headerTitle) || (first ? cleanMetaValue(first.content).slice(0, 28) : 'Saved schedule');
+    await this.plugin.saveScheduleSnapshot({
+      label: labelBase,
+      entries: sourceEntries,
+      options: this.getBlockOptions(''),
+      originalSyncId: this.syncId
+    });
+    new Notice('Schedule state saved.');
+    this.render();
+  }
+
+  restoreSnapshot(snapshot) {
+    this.syncEntriesFromInputs();
+    this.entries = cloneEntries(snapshot.entries || []);
+    this.headerEnabled = !!(snapshot.options && snapshot.options.showHeader);
+    this.headerTitle = cleanMetaValue(snapshot.options && snapshot.options.title);
+    this.previewPreset = snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : (this.plugin.settings.preset || 'softBlue');
+    this.plannedMode = !!(snapshot.options && snapshot.options.planned);
+    this.relativeDateMode = !!(snapshot.options && snapshot.options.relativeDate);
+    this.syncId = '';
+    this.currentBlock = null;
+    this.mode = 'new';
+    this.mobileExpandedRowIndex = this.entries.length ? 0 : null;
+    this.render();
+    new Notice('保存状態を読み込みました。保存すると新しいIDで作成します。');
+  }
+
+  getMobileRowSummary(entry) {
+    const normalized = normalizeEntry(entry);
+    const isoDate = toIsoDate(normalized.date);
+    const dateLabel = isoDate ? (isoDate === todayISO() ? '今日' : (this.relativeDateMode ? relativeDateLabel(isoDate) : (isoToLineDate(isoDate) || isoDate))) : '日付なし';
+    const timeLabel = normalized.time ? normalizeTime(normalized.time) : '時刻なし';
+    const title = String(normalized.content || '予定').trim();
+    const duration = normalizeDuration(normalized.duration || '') || '時間なし';
+    const work = normalized.productive ? '生産' : (normalized.unproductive ? '非生産' : '未分類');
+    const priority = ['!!!', '!!', '!'].includes(String(normalized.priority || '')) ? normalized.priority : '';
+    const hasTasks = pruneEmptyTasks(normalized.tasks || []).length > 0;
+    return { dateLabel, timeLabel, title, duration, work, priority, taskMarker: hasTasks ? '●' : '○' };
   }
 
   renderRows() {
     this.table.empty();
-    const header = this.table.createDiv({ cls: 'tsb-form-header' });
-    ['日付', '開始', 'h', 'm', '内容', '優先', '仕事', '子', '操作'].forEach(text => header.createDiv({ text }));
-
     this.rowInputs = [];
+    const mobileMode = isMobileLayout();
+    this.table.toggleClass('tsb-mobile-card-list', mobileMode);
+    this.table.toggleClass('tsb-form-table', !mobileMode);
+    this.table.toggleClass('tsb-desktop-grid-table', !mobileMode);
+    if (!mobileMode) {
+      const header = this.table.createDiv({ cls: 'tsb-form-header' });
+      ['日付', '開始', 'h', 'm', '内容', '優先', '生産', '非生産', '子', '操作'].forEach(text => header.createDiv({ text }));
+    }
+    if (this.mobileExpandedRowIndex != null && !Number.isFinite(this.mobileExpandedRowIndex)) this.mobileExpandedRowIndex = 0;
+    if (this.entries.length && this.mobileExpandedRowIndex != null) this.mobileExpandedRowIndex = Math.max(0, Math.min(this.mobileExpandedRowIndex, this.entries.length - 1));
     this.entries.forEach((entry, index) => {
       entry.tasks = Array.isArray(entry.tasks) ? entry.tasks.map(normalizeTask) : [];
-      const row = this.table.createDiv({ cls: 'tsb-form-row' });
+      const isExpanded = !mobileMode || index === this.mobileExpandedRowIndex;
+      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : 'tsb-form-row tsb-desktop-grid-editor-row' });
+      if (mobileMode) {
+        const summary = this.getMobileRowSummary(entry);
+        const summaryEl = row.createDiv({ cls: 'tsb-mobile-card-summary' });
+        summaryEl.setAttribute('role', 'button');
+        summaryEl.setAttribute('tabindex', '0');
+        summaryEl.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        summaryEl.createSpan({ cls: 'tsb-mobile-summary-index', text: String(index + 1) });
+        summaryEl.createSpan({ cls: 'tsb-mobile-summary-date', text: summary.dateLabel });
+        summaryEl.createSpan({ cls: 'tsb-mobile-summary-time', text: summary.timeLabel });
+        summaryEl.createSpan({ cls: 'tsb-mobile-summary-title', text: summary.title });
+        const summaryMeta = summaryEl.createSpan({ cls: 'tsb-mobile-summary-meta' });
+        summaryMeta.createSpan({ cls: 'tsb-mobile-summary-work', text: summary.work });
+        if (summary.priority) summaryMeta.createSpan({ cls: 'tsb-mobile-summary-priority', text: summary.priority });
+        summaryMeta.createSpan({ cls: 'tsb-mobile-summary-duration', text: summary.duration });
+        summaryMeta.createSpan({ cls: 'tsb-mobile-summary-task', text: summary.taskMarker });
+        const toggleMobileRow = () => {
+          this.syncEntriesFromInputs();
+          this.mobileExpandedRowIndex = index;
+          this.render();
+        };
+        summaryEl.onclick = (event) => {
+          if (isInteractiveTarget(event)) return;
+          toggleMobileRow();
+        };
+        summaryEl.onkeydown = (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          toggleMobileRow();
+        };
+      }
+      const editorEl = row.createDiv({ cls: mobileMode ? 'tsb-mobile-card-body tsb-mobile-compact-card-body tsb-row-editor' : 'tsb-row-editor' });
+      const createRowField = (cls, label, parent = editorEl) => {
+        const field = parent.createDiv({ cls: `tsb-row-field ${mobileMode ? 'tsb-mobile-field' : ''} ${cls}` });
+        field.createSpan({ cls: 'tsb-mobile-label', text: label });
+        return field;
+      };
+      const createGroupedField = (parent, cls, label) => {
+        const field = parent.createDiv({ cls: `tsb-row-field ${mobileMode ? 'tsb-mobile-field' : ''} ${cls}` });
+        field.createSpan({ cls: 'tsb-mobile-label', text: label });
+        return field;
+      };
       row.setAttribute('draggable', 'true');
       row.addEventListener('dragstart', (event) => {
         this.syncEntriesFromInputs();
@@ -922,22 +1532,33 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncEntriesFromInputs();
         const [moved] = this.entries.splice(from, 1);
         this.entries.splice(index, 0, moved);
+        this.mobileExpandedRowIndex = index;
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
       });
 
-      const date = row.createEl('input', { type: 'date' });
+      const dateRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-date-row tsb-mobile-compact-meta' }) : editorEl;
+      const timeRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-time-row tsb-mobile-time-duration-inline tsb-mobile-date-time-grid' }) : editorEl;
+      const secondaryRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-secondary-row tsb-mobile-status-inline' }) : editorEl;
+
+      const dateField = createRowField('tsb-row-date-section', '日付', dateRow);
+      const date = dateField.createEl('input', { type: 'date', cls: 'tsb-form-date' });
       date.value = toIsoDate(entry.date) || todayISO();
+      date.setAttribute('aria-label', '日付');
 
       let time = null;
       let timeHour = null;
       let timeMinute = null;
-      const displayTime = this.simpleTimeMode ? quantizeTimeToQuarter(entry.time || '') : normalizeTime(entry.time || '');
-      const disabledByFollow = this.followTimeMode && index > 0;
-      if (this.simpleTimeMode) {
-        const tw = row.createDiv({ cls: 'tsb-time-select-wrap' });
+      const displayTime = normalizeTime(entry.time || '');
+      const disabledByFollow = false;
+      const splitTimeMode = this.simpleTimeMode || isMobileLayout();
+      const startField = createRowField('tsb-row-start-section', '開始', mobileMode ? dateRow : editorEl);
+      if (splitTimeMode) {
+        const tw = startField.createDiv({ cls: 'tsb-time-select-wrap tsb-form-start' });
         const parts = timeParts(displayTime);
         timeHour = tw.createEl('select');
+        timeHour.addClass('tsb-form-start-hour');
+        timeHour.setAttribute('aria-label', '開始時');
         timeHour.createEl('option', { value: '', text: '--' });
         for (let h = 0; h <= 30; h++) {
           const value = pad2(h);
@@ -946,33 +1567,49 @@ class TimeScheduleBuilderModal extends Modal {
         }
         tw.createSpan({ cls: 'tsb-time-sep', text: ':' });
         timeMinute = tw.createEl('select');
-        ['00', '15', '30', '45'].forEach(value => {
+        timeMinute.addClass('tsb-form-start-minute');
+        timeMinute.setAttribute('aria-label', '開始分');
+        const minuteChoices = this.simpleTimeMode ? ['00', '15', '30', '45'] : Array.from({ length: 60 }, (_, i) => pad2(i));
+        minuteChoices.forEach(value => {
           const opt = timeMinute.createEl('option', { value, text: value });
           if (value === parts.minute) opt.selected = true;
         });
+        ensureMinuteOption(timeMinute, parts.minute);
+        if (parts.minute) timeMinute.value = parts.minute;
         timeHour.disabled = disabledByFollow;
         timeMinute.disabled = disabledByFollow;
       } else {
-        time = row.createEl('input', { type: 'text', placeholder: '09:00 / 26:00' });
+        time = startField.createEl('input', { type: 'text', placeholder: '09:00 / 26:00', cls: 'tsb-form-start' });
         time.value = displayTime;
         time.inputMode = 'numeric';
         time.disabled = disabledByFollow;
+        time.setAttribute('aria-label', '開始時刻');
       }
 
       const parts = durationParts(entry.duration || '');
-      const hours = row.createEl('input', { type: 'text', placeholder: '2' });
+      const durationGroup = (mobileMode ? timeRow : editorEl).createDiv({ cls: `tsb-row-duration-group tsb-row-duration-group-section ${mobileMode ? 'tsb-mobile-duration-compact' : ''}` });
+      durationGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: '所要時間' });
+      const hourField = createGroupedField(durationGroup, 'tsb-row-duration-hour-section', '時間');
+      const hours = hourField.createEl('input', { type: 'text', placeholder: 'h', cls: 'tsb-form-duration-hour' });
       hours.inputMode = 'decimal';
       hours.value = parts.hours ? String(parts.hours) : '';
+      hours.setAttribute('aria-label', '所要時間 時');
 
-      const minutes = row.createEl('input', { type: 'text', placeholder: '30' });
+      const minuteField = createGroupedField(durationGroup, 'tsb-row-duration-minute-section', '分');
+      const minutes = minuteField.createEl('input', { type: 'text', placeholder: 'm', cls: 'tsb-form-duration-minute' });
       minutes.inputMode = 'numeric';
       minutes.value = parts.minutes ? String(parts.minutes) : '';
+      minutes.setAttribute('aria-label', '所要時間 分');
 
-      const contentWrap = row.createDiv({ cls: 'tsb-content-and-tasks' });
+      const contentWrap = editorEl.createDiv({ cls: 'tsb-row-field tsb-content-and-tasks tsb-row-content-section' });
+      contentWrap.createSpan({ cls: 'tsb-mobile-label', text: '予定名' });
       const content = contentWrap.createEl('input', { type: 'text', placeholder: 'シャワー→予定作成' });
       content.value = entry.content || '';
 
-      const priority = row.createEl('select');
+      const priorityField = createRowField('tsb-row-priority-section', '優先度', mobileMode ? timeRow : editorEl);
+      const priority = priorityField.createEl('select');
+      priority.addClass('tsb-form-priority');
+      priority.setAttribute('aria-label', '優先度');
       [
         ['', 'なし'],
         ['!!!', '!!!'],
@@ -983,112 +1620,186 @@ class TimeScheduleBuilderModal extends Modal {
         if (value === String(entry.priority || '')) opt.selected = true;
       });
 
-      const workButton = row.createEl('button', { text: '💼', cls: `tsb-icon-toggle tsb-work-toggle ${entry.work ? 'is-active' : ''}` });
-      workButton.setAttribute('title', 'この行を仕事時間として集計');
-      workButton.type = 'button';
-      workButton.dataset.active = entry.work ? '1' : '0';
+      entry = normalizeEntry(entry);
+      const statusGroup = (mobileMode ? secondaryRow : editorEl).createDiv({ cls: `tsb-row-status-group tsb-row-status-group-section ${mobileMode ? 'tsb-mobile-status-inline' : ''}` });
+      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 子' : '生産/非生産/子タスク' });
+      const productiveButton = statusGroup.createEl('button', { text: mobileMode ? '生産' : '生', cls: `tsb-icon-toggle tsb-work-toggle ${entry.productive ? 'is-active' : ''}` });
+      productiveButton.addClass('tsb-row-work-section');
+      productiveButton.setAttribute('title', 'この行を生産時間として集計');
+      productiveButton.setAttribute('aria-label', '生産');
+      productiveButton.type = 'button';
+      productiveButton.dataset.active = entry.productive ? '1' : '0';
 
-      const taskToggle = row.createEl('button', { text: '▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
+      const unproductiveButton = statusGroup.createEl('button', { text: mobileMode ? '非生産' : '非', cls: `tsb-icon-toggle tsb-unproductive-toggle ${entry.unproductive ? 'is-active' : ''}` });
+      unproductiveButton.addClass('tsb-row-unproductive-section');
+      unproductiveButton.setAttribute('title', 'この行を非生産時間として集計');
+      unproductiveButton.setAttribute('aria-label', '非生産');
+      unproductiveButton.type = 'button';
+      unproductiveButton.dataset.active = entry.unproductive ? '1' : '0';
+
+      const taskToggle = statusGroup.createEl('button', { text: '子▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
+      taskToggle.addClass('tsb-row-task-section');
       taskToggle.type = 'button';
       taskToggle.setAttribute('title', '子タスク編集を開閉');
 
-      const taskPanel = this.table.createDiv({ cls: 'tsb-task-panel is-collapsed' });
+      const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: 'tsb-task-panel is-collapsed' });
+      const taskTools = taskPanel.createDiv({ cls: 'tsb-task-panel-tools' });
+      taskTools.createSpan({ cls: 'tsb-task-panel-label', text: '子タスク設定' });
+      const behaviorSelect = taskTools.createEl('select');
+      const applyBehaviorToTasks = (taskArray, behavior) => {
+        (taskArray || []).forEach(task => {
+          task.behavior = normalizeTaskBehavior(behavior);
+          task.pinned = task.behavior === 'fixed';
+          applyBehaviorToTasks(task.children || [], behavior);
+        });
+      };
+      const firstTaskBehavior = (this.entries[index].tasks || []).find(task => task && task.text);
+      const initialBehavior = normalizeTaskBehavior(firstTaskBehavior ? firstTaskBehavior.behavior : 'move');
+      [['move', '完了↓'], ['fixed', '固定'], ['hidden', '非表示']].forEach(([value, label]) => {
+        const opt = behaviorSelect.createEl('option', { value, text: label });
+        if (initialBehavior === value) opt.selected = true;
+      });
+      behaviorSelect.onchange = () => {
+        this.syncEntriesFromInputs();
+        applyBehaviorToTasks(this.entries[index].tasks || [], behaviorSelect.value);
+        sortTasksInPlace(this.entries[index].tasks);
+        renderTaskEditor();
+        this.updatePreview();
+      };
       const taskList = taskPanel.createDiv({ cls: 'tsb-task-editor-list' });
-      const hiddenList = taskPanel.createDiv({ cls: 'tsb-hidden-task-list' });
       const renderTaskEditor = () => {
         taskList.empty();
-        hiddenList.empty();
-        const tasks = this.entries[index].tasks || [];
-        tasks.forEach((task, taskIndex) => {
-          if (task.hidden) return;
-          const taskRow = taskList.createDiv({ cls: 'tsb-task-editor-row' });
-          taskRow.setAttribute('draggable', 'true');
-          taskRow.addEventListener('dragstart', (event) => {
-            event.dataTransfer.setData('text/plain', String(taskIndex));
-            event.dataTransfer.effectAllowed = 'move';
-          });
-          taskRow.addEventListener('dragover', (event) => event.preventDefault());
-          taskRow.addEventListener('drop', (event) => {
-            event.preventDefault();
-            const from = Number(event.dataTransfer.getData('text/plain'));
-            if (!Number.isFinite(from) || from === taskIndex) return;
-            const [moved] = tasks.splice(from, 1);
-            tasks.splice(taskIndex, 0, moved);
-            renderTaskEditor();
-            this.updatePreview();
-          });
-          const done = taskRow.createEl('input', { type: 'checkbox' });
-          done.checked = !!task.done;
-          done.onchange = () => { task.done = !!done.checked; this.updatePreview(); };
-          const taskInput = taskRow.createEl('input', { type: 'text', placeholder: '子タスク' });
-          taskInput.value = task.text || '';
-          taskInput.addEventListener('input', () => { task.text = taskInput.value || ''; this.updatePreview(); });
-          const behavior = taskRow.createEl('select');
-          [['move', '完了↓'], ['hide', '完了で非表示'], ['fixed', '固定']].forEach(([value, label]) => {
-            const opt = behavior.createEl('option', { value, text: label });
-            if (normalizeTaskBehavior(task.behavior) === value) opt.selected = true;
-          });
-          behavior.onchange = () => {
-            task.behavior = normalizeTaskBehavior(behavior.value);
-            task.pinned = task.behavior === 'fixed';
-            this.updatePreview();
-          };
-          const hide = taskRow.createEl('button', { text: '隠す', cls: 'tsb-mini-button' });
-          hide.type = 'button';
-          hide.onclick = () => { task.hidden = true; renderTaskEditor(); this.updatePreview(); };
-          const del = taskRow.createEl('button', { text: '×', cls: 'tsb-mini-button tsb-danger' });
-          del.type = 'button';
-          del.onclick = () => { tasks.splice(taskIndex, 1); renderTaskEditor(); this.updatePreview(); };
+        taskPanel.toggleClass('is-completed-mode', this.taskDisplayMode === 'done');
+        const tasks = sortTasksInPlace(this.entries[index].tasks || []);
+        this.entries[index].tasks = tasks;
+        const hasShownTasks = (taskArray) => (taskArray || []).some(task => {
+          if (!task) return false;
+          if (!!task.done === (this.taskDisplayMode === 'done')) return true;
+          return hasShownTasks(task.children || []);
         });
-
-        const hiddenTasks = tasks.map((task, taskIndex) => ({ task, taskIndex })).filter(x => x.task.hidden);
-        if (hiddenTasks.length) {
-          hiddenList.createDiv({ cls: 'tsb-hidden-title', text: '非表示リスト' });
-          hiddenTasks.forEach(({ task, taskIndex }) => {
-            const hr = hiddenList.createDiv({ cls: 'tsb-hidden-task' });
-            hr.createSpan({ text: task.text || '無題タスク' });
-            const restore = hr.createEl('button', { text: '戻す', cls: 'tsb-mini-button' });
-            restore.type = 'button';
-            restore.onclick = () => { tasks[taskIndex].hidden = false; renderTaskEditor(); this.updatePreview(); };
-          });
+        if (!tasks.length || !hasShownTasks(tasks)) {
+          taskList.createDiv({ cls: 'tsb-task-empty', text: this.taskDisplayMode === 'done' ? '完了タスクなし' : '未完了タスクなし' });
         }
+        const renderTaskLevel = (taskArray, level) => {
+          taskArray.forEach((task, taskIndex) => {
+            task.children = Array.isArray(task.children) ? task.children.map(child => normalizeTask(child, level + 1)) : [];
+            const showTask = !!task.done === (this.taskDisplayMode === 'done');
+            if (!showTask) {
+              if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1);
+              return;
+            }
+            const taskRow = taskList.createDiv({ cls: 'tsb-task-editor-row' });
+            taskRow.style.setProperty('--tsb-task-level', String(level - 1));
+            const done = taskRow.createEl('input', { type: 'checkbox' });
+            done.checked = !!task.done;
+            done.onchange = () => {
+              task.done = !!done.checked;
+              sortTasksInPlace(taskArray);
+              if (!task.done && this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
+              renderTaskEditor();
+              this.updatePreview();
+            };
+            const taskInput = taskRow.createEl('input', { type: 'text', placeholder: level === 1 ? '子タスク' : `子タスク Lv${level}` });
+            taskInput.value = task.text || '';
+            const updateTaskText = () => { task.text = taskInput.value || ''; this.updatePreview(); };
+            taskInput.addEventListener('input', updateTaskText);
+            taskInput.addEventListener('change', updateTaskText);
+            const controls = taskRow.createDiv({ cls: 'tsb-task-editor-controls' });
+            if (level < 3) {
+              const addChild = controls.createEl('button', { text: '+子', cls: 'tsb-mini-button' });
+              addChild.type = 'button';
+              addChild.onclick = () => {
+                task.children = task.children || [];
+                const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
+                task.children.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+                if (this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
+                renderTaskEditor();
+                this.updatePreview();
+                const inputs = taskList.querySelectorAll('input[type="text"]');
+                const lastInput = inputs[inputs.length - 1];
+                if (lastInput) lastInput.focus();
+              };
+            }
+            const up = controls.createEl('button', { text: '↑', cls: 'tsb-mini-button tsb-sort-button' });
+            up.type = 'button';
+            up.disabled = taskIndex === 0;
+            up.onclick = () => {
+              if (taskIndex <= 0) return;
+              [taskArray[taskIndex - 1], taskArray[taskIndex]] = [taskArray[taskIndex], taskArray[taskIndex - 1]];
+              renderTaskEditor();
+              this.updatePreview();
+            };
+            const down = controls.createEl('button', { text: '↓', cls: 'tsb-mini-button tsb-sort-button' });
+            down.type = 'button';
+            down.disabled = taskIndex === taskArray.length - 1;
+            down.onclick = () => {
+              if (taskIndex >= taskArray.length - 1) return;
+              [taskArray[taskIndex], taskArray[taskIndex + 1]] = [taskArray[taskIndex + 1], taskArray[taskIndex]];
+              renderTaskEditor();
+              this.updatePreview();
+            };
+            const del = controls.createEl('button', { text: '×', cls: 'tsb-mini-button tsb-danger' });
+            del.type = 'button';
+            del.onclick = () => { taskArray.splice(taskIndex, 1); renderTaskEditor(); this.updatePreview(); };
+            if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1);
+          });
+        };
+        renderTaskLevel(tasks, 1);
       };
       renderTaskEditor();
 
       taskToggle.onclick = () => {
         const collapsed = !taskPanel.hasClass('is-collapsed');
         taskPanel.toggleClass('is-collapsed', collapsed);
-        taskToggle.setText(collapsed ? '▾' : '▴');
+        taskToggle.setText(collapsed ? '子▾' : '子▴');
+        if (!collapsed && !(this.entries[index].tasks || []).length) {
+          const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
+          this.entries[index].tasks = [{ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
+          renderTaskEditor();
+          const firstInput = taskList.querySelector('input[type="text"]');
+          if (firstInput) firstInput.focus();
+        }
       };
 
-      const addTaskBtn = taskPanel.createEl('button', { text: '+ 子タスク', cls: 'tsb-mini-button' });
+      const addTaskBtn = taskPanel.createEl('button', { text: '+ 小タスク追加', cls: 'tsb-mini-button' });
       addTaskBtn.type = 'button';
       addTaskBtn.onclick = () => {
-        this.syncEntriesFromInputs(false);
+        this.syncEntriesFromInputs();
         this.entries[index].tasks = this.entries[index].tasks || [];
-        this.entries[index].tasks.push({ text: '', done: false, hidden: false, pinned: false, behavior: 'move' });
+        const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
+        this.entries[index].tasks.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+        if (this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
         renderTaskEditor();
         this.updatePreview();
+        const inputs = taskList.querySelectorAll('input[type="text"]');
+        const lastInput = inputs[inputs.length - 1];
+        if (lastInput) lastInput.focus();
       };
 
-      const ops = row.createDiv({ cls: 'tsb-row-ops' });
-      const up = ops.createEl('button', { text: '↑', cls: 'tsb-mini-button tsb-sort-button' });
+      const ops = editorEl.createDiv({ cls: `tsb-row-ops tsb-mobile-actions tsb-mobile-operation-inline tsb-row-ops-section` });
+      ops.createSpan({ cls: 'tsb-mobile-label', text: '操作' });
+      const up = ops.createEl('button', { text: '↑', cls: 'tsb-mini-button tsb-sort-button tsb-row-up' });
+      up.type = 'button';
       up.disabled = index === 0;
       up.onclick = () => {
         this.syncEntriesFromInputs();
         [this.entries[index - 1], this.entries[index]] = [this.entries[index], this.entries[index - 1]];
+        this.mobileExpandedRowIndex = index - 1;
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
       };
-      const down = ops.createEl('button', { text: '↓', cls: 'tsb-mini-button tsb-sort-button' });
+      const down = ops.createEl('button', { text: '↓', cls: 'tsb-mini-button tsb-sort-button tsb-row-down' });
+      down.type = 'button';
       down.disabled = index === this.entries.length - 1;
       down.onclick = () => {
         this.syncEntriesFromInputs();
         [this.entries[index], this.entries[index + 1]] = [this.entries[index + 1], this.entries[index]];
+        this.mobileExpandedRowIndex = index + 1;
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
       };
-      const clear = ops.createEl('button', { text: 'クリア', cls: 'tsb-mini-button' });
+      const clear = ops.createEl('button', { text: 'クリア', cls: 'tsb-mini-button tsb-row-clear' });
+      clear.type = 'button';
       clear.onclick = () => {
         date.value = todayISO();
         priority.value = '';
@@ -1097,9 +1808,11 @@ class TimeScheduleBuilderModal extends Modal {
         if (timeMinute) timeMinute.value = '00';
         hours.value = '';
         minutes.value = '';
-        workButton.dataset.active = '0';
-        workButton.removeClass('is-active');
         content.value = '';
+        productiveButton.dataset.active = '0';
+        productiveButton.removeClass('is-active');
+        unproductiveButton.dataset.active = '0';
+        unproductiveButton.removeClass('is-active');
         this.entries[index].tasks = [];
         renderTaskEditor();
         this.syncEntriesFromInputs();
@@ -1107,28 +1820,46 @@ class TimeScheduleBuilderModal extends Modal {
         this.refreshInputsFromEntries();
         this.updatePreview();
       };
-      const del = ops.createEl('button', { text: '削除', cls: 'tsb-mini-button tsb-danger' });
+      const del = ops.createEl('button', { text: '削除', cls: 'tsb-mini-button tsb-danger tsb-row-delete' });
+      del.type = 'button';
       del.onclick = () => {
         this.syncEntriesFromInputs();
         this.entries.splice(index, 1);
-        if (!this.entries.length) this.entries.push({ date: todayISO(), priority: '', work: false, time: '', duration: '', content: '', tasks: [] });
+        if (!this.entries.length) this.entries.push({ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] });
+        this.mobileExpandedRowIndex = Math.min(index, this.entries.length - 1);
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
       };
 
-      const onAnyRowChange = () => {
+      const onAnyRowChange = (changedField) => {
         this.syncEntriesFromInputs();
         if (this.followTimeMode) {
-          this.applyFollowTimes();
+          if (changedField === 'time' && index > 0) this.applyPreviousDurationFromStart(index);
+          else this.applyFollowTimes(index + 1);
           this.refreshInputsFromEntries();
         }
         this.updatePreview();
       };
 
-      workButton.onclick = () => {
-        const next = workButton.dataset.active !== '1';
-        workButton.dataset.active = next ? '1' : '0';
-        workButton.toggleClass('is-active', next);
+      productiveButton.onclick = () => {
+        const next = productiveButton.dataset.active !== '1';
+        productiveButton.dataset.active = next ? '1' : '0';
+        productiveButton.toggleClass('is-active', next);
+        if (next) {
+          unproductiveButton.dataset.active = '0';
+          unproductiveButton.removeClass('is-active');
+        }
+        onAnyRowChange();
+      };
+
+      unproductiveButton.onclick = () => {
+        const next = unproductiveButton.dataset.active !== '1';
+        unproductiveButton.dataset.active = next ? '1' : '0';
+        unproductiveButton.toggleClass('is-active', next);
+        if (next) {
+          productiveButton.dataset.active = '0';
+          productiveButton.removeClass('is-active');
+        }
         onAnyRowChange();
       };
 
@@ -1151,7 +1882,7 @@ class TimeScheduleBuilderModal extends Modal {
 
       hours.addEventListener('input', () => {
         normalizeHoursInput();
-        onAnyRowChange();
+        onAnyRowChange('duration');
       });
       minutes.addEventListener('input', () => {
         const raw = String(minutes.value || '').trim().toLowerCase().replace('分', 'm');
@@ -1160,15 +1891,20 @@ class TimeScheduleBuilderModal extends Modal {
           if (Number.isFinite(n)) minutes.value = String(Math.max(0, Math.round(n)) || '');
         }
         this.normalizeMinuteOverflow(hours, minutes);
-        onAnyRowChange();
+        onAnyRowChange('duration');
       });
 
       [date, priority, content].forEach(input => input.addEventListener('input', onAnyRowChange));
-      if (time) time.addEventListener('input', onAnyRowChange);
-      if (timeHour) timeHour.addEventListener('change', onAnyRowChange);
-      if (timeMinute) timeMinute.addEventListener('change', onAnyRowChange);
+      if (time) time.addEventListener('input', () => onAnyRowChange('time'));
+      if (timeHour) timeHour.addEventListener('change', () => onAnyRowChange('time'));
+      if (timeMinute) timeMinute.addEventListener('change', () => onAnyRowChange('time'));
 
-      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, workButton, content, entryIndex: index });
+      row.querySelectorAll('button,input,select,textarea').forEach(control => {
+        control.addEventListener('click', event => event.stopPropagation());
+        control.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
+      });
+
+      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, unproductiveButton, content, entryIndex: index });
     });
   }
 
@@ -1178,13 +1914,21 @@ class TimeScheduleBuilderModal extends Modal {
     return addMinutesToTime(entry.time, duration);
   }
 
-  applyFollowTimes() {
+  applyFollowTimes(fromIndex = 1) {
     if (!this.followTimeMode || !Array.isArray(this.entries)) return;
-    for (let i = 1; i < this.entries.length; i++) {
+    for (let i = Math.max(1, fromIndex); i < this.entries.length; i++) {
       const prev = this.entries[i - 1];
       const end = this.entryEndTime(prev);
       if (end) this.entries[i].time = end;
     }
+  }
+
+  applyPreviousDurationFromStart(index) {
+    if (!this.followTimeMode || index <= 0 || !this.entries[index - 1] || !this.entries[index]) return;
+    const prev = this.entries[index - 1];
+    const next = this.entries[index];
+    const minutes = diffTimeForwardMinutes(prev.time, next.time);
+    prev.duration = minutesToDuration(minutes);
   }
 
   getTimeFromRow(row) {
@@ -1194,7 +1938,7 @@ class TimeScheduleBuilderModal extends Modal {
   }
 
   setTimeToRow(row, timeValue) {
-    const t = this.simpleTimeMode ? quantizeTimeToQuarter(timeValue || '') : normalizeTime(timeValue || '');
+    const t = normalizeTime(timeValue || '');
     if (row.time) {
       row.time.value = t;
       return;
@@ -1202,7 +1946,10 @@ class TimeScheduleBuilderModal extends Modal {
     if (row.timeHour) {
       const parts = timeParts(t);
       row.timeHour.value = parts.hour || '';
-      if (row.timeMinute) row.timeMinute.value = parts.minute || '00';
+      if (row.timeMinute) {
+        ensureMinuteOption(row.timeMinute, parts.minute);
+        row.timeMinute.value = parts.minute || '00';
+      }
     }
   }
 
@@ -1216,9 +1963,14 @@ class TimeScheduleBuilderModal extends Modal {
       const parts = durationParts(entry.duration || '');
       row.hours.value = parts.hours ? String(parts.hours) : '';
       row.minutes.value = parts.minutes ? String(parts.minutes) : '';
-      if (row.workButton) {
-        row.workButton.dataset.active = entry.work ? '1' : '0';
-        row.workButton.toggleClass('is-active', !!entry.work);
+      const normalized = normalizeEntry(entry);
+      if (row.productiveButton) {
+        row.productiveButton.dataset.active = normalized.productive ? '1' : '0';
+        row.productiveButton.toggleClass('is-active', !!normalized.productive);
+      }
+      if (row.unproductiveButton) {
+        row.unproductiveButton.dataset.active = normalized.unproductive ? '1' : '0';
+        row.unproductiveButton.toggleClass('is-active', !!normalized.unproductive);
       }
       row.content.value = entry.content || '';
     });
@@ -1246,11 +1998,12 @@ class TimeScheduleBuilderModal extends Modal {
       return {
         date: row.date.value || todayISO(),
         priority: ['!!!', '!!', '!'].includes(row.priority ? row.priority.value : '') ? row.priority.value : '',
-        work: !!(row.workButton && row.workButton.dataset.active === '1'),
-        time: this.simpleTimeMode ? quantizeTimeToQuarter(timeValue) : normalizeTime(timeValue),
+        productive: !!(row.productiveButton && row.productiveButton.dataset.active === '1'),
+        unproductive: !!(row.unproductiveButton && row.unproductiveButton.dataset.active === '1') && !(row.productiveButton && row.productiveButton.dataset.active === '1'),
+        time: normalizeTime(timeValue),
         duration: minutesToDuration((hours * 60) + minutes),
         content: row.content.value || '',
-        tasks: preserveTasks ? ((current.tasks || []).map(normalizeTask)) : (current.tasks || [])
+        tasks: preserveTasks ? (Array.isArray(current.tasks) ? current.tasks : []) : (current.tasks || [])
       };
     });
   }
@@ -1259,7 +2012,81 @@ class TimeScheduleBuilderModal extends Modal {
     if (!this.previewEl) return;
     this.syncEntriesFromInputs();
     if (this.followTimeMode) this.applyFollowTimes();
-    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle });
+    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode });
+  }
+}
+
+class TimeScheduleDiffModal extends Modal {
+  constructor(app, plugin, editor, preferredMode, explicitBlock) {
+    super(app);
+    this.plugin = plugin;
+    this.editor = editor;
+    this.currentBlock = explicitBlock || (editor ? findCurrentDiffBlock(editor) : null);
+    this.mode = preferredMode || (this.currentBlock ? 'edit' : 'new');
+    const parsed = this.currentBlock ? parseDiffBlock(this.currentBlock.source) : { date: todayISO(), scope: 'file' };
+    this.date = parsed.date || todayISO();
+    this.scope = parsed.scope === 'vault' ? 'vault' : 'file';
+  }
+
+  onOpen() {
+    this.modalEl.addClass('tsb-diff-modal');
+    this.render();
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl('h2', { text: this.mode === 'edit' ? 'Edit timex difference' : 'Insert timex difference' });
+
+    const form = contentEl.createDiv({ cls: 'tsb-diff-form' });
+    const dateWrap = form.createDiv({ cls: 'tsb-field-inline' });
+    dateWrap.createEl('label', { text: 'Date' });
+    const dateInput = dateWrap.createEl('input', { type: 'date' });
+    dateInput.value = this.date || todayISO();
+    dateInput.onchange = () => {
+      this.date = dateInput.value || todayISO();
+      this.updatePreview();
+    };
+
+    const scopeWrap = form.createDiv({ cls: 'tsb-field-inline' });
+    scopeWrap.createEl('label', { text: 'Scope' });
+    const scopeSelect = scopeWrap.createEl('select');
+    [['file', 'このmd'], ['vault', 'vault全体']].forEach(([value, label]) => {
+      const opt = scopeSelect.createEl('option', { value, text: label });
+      if (value === this.scope) opt.selected = true;
+    });
+    scopeSelect.onchange = () => {
+      this.scope = scopeSelect.value === 'vault' ? 'vault' : 'file';
+      this.updatePreview();
+    };
+
+    this.previewEl = contentEl.createDiv({ cls: 'tsb-diff-preview' });
+    this.updatePreview();
+
+    const footer = contentEl.createDiv({ cls: 'tsb-footer-actions' });
+    const save = footer.createEl('button', { text: this.mode === 'edit' ? '更新する' : '挿入する', cls: 'mod-cta' });
+    save.onclick = () => {
+      const markdown = buildDiffCodeBlock({ date: this.date, scope: this.scope });
+      replaceBlock(this.editor, this.mode === 'edit' ? this.currentBlock : null, markdown);
+      new Notice(this.mode === 'edit' ? 'timex diff updated.' : 'timex diff inserted.');
+      this.close();
+    };
+    const cancel = footer.createEl('button', { text: 'キャンセル' });
+    cancel.onclick = () => this.close();
+  }
+
+  async updatePreview() {
+    if (!this.previewEl) return;
+    this.previewEl.empty();
+    this.previewEl.createDiv({ cls: 'tsb-task-empty', text: '集計中...' });
+    try {
+      const markdown = this.scope === 'file' && this.editor && typeof this.editor.getValue === 'function' ? this.editor.getValue() : undefined;
+      const result = await calculateDiffTotals(this.app, { date: this.date, scope: this.scope, markdown });
+      renderDiffBox(this.previewEl, result);
+    } catch (e) {
+      this.previewEl.empty();
+      this.previewEl.createDiv({ cls: 'tsb-sync-error', text: '差分を集計できませんでした。' });
+    }
   }
 }
 
@@ -1370,10 +2197,14 @@ class TimeScheduleSettingTab extends PluginSettingTab {
 module.exports = class TimeScheduleBlocksPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
+    this.taskExpandedState = this.taskExpandedState || new Map();
+    this.scheduleCollapsedState = this.scheduleCollapsedState || new Map();
 
     this.registerMarkdownCodeBlockProcessor('timeschedule', (source, el, ctx) => {
       const parsed = parseBlock(source);
       const entries = parsed.entries;
+      const initialSectionInfo = ctx && typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el) : null;
+      const blockKey = `${ctx && ctx.sourcePath ? ctx.sourcePath : 'unknown'}:${parsed.syncId || (initialSectionInfo && typeof initialSectionInfo.lineStart === 'number' ? `line-${initialSectionInfo.lineStart}` : source.slice(0, 80))}`;
       const persistEntries = (nextEntries) => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         const activeEditor = this.app.workspace.activeEditor && this.app.workspace.activeEditor.editor ? this.app.workspace.activeEditor.editor : null;
@@ -1386,35 +2217,28 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         }
         if (!block) block = findMatchingTimeScheduleBlock(editor, source);
         if (!block) return false;
-        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset });
+        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate });
         replaceBlock(editor, block, markdown);
         return true;
       };
       renderSchedule(el, entries, this.settings, parsed.preset || undefined, {
         showHeader: parsed.showHeader,
         title: parsed.title,
+        planned: parsed.planned,
+        relativeDate: parsed.relativeDate,
+        syncId: parsed.syncId,
+        blockKey,
+        expandedState: this.taskExpandedState,
+        collapsedState: this.scheduleCollapsedState,
+        sourcePath: ctx && ctx.sourcePath ? ctx.sourcePath : '',
         editButton: true,
-        onTaskToggle: (entryIndex, taskIndex, checked) => {
+        onTaskToggle: (entryIndex, taskPath, checked) => {
           const next = cloneEntries(entries);
-          const task = next[entryIndex] && next[entryIndex].tasks ? next[entryIndex].tasks[taskIndex] : null;
+          const task = next[entryIndex] && next[entryIndex].tasks ? getTaskByPath(next[entryIndex].tasks, Array.isArray(taskPath) ? taskPath : [taskPath]) : null;
           if (!task) return;
           task.done = checked;
-          if (checked && task.behavior === 'hide') task.hidden = true;
-          if (task.behavior === 'move') {
-            next[entryIndex].tasks = [
-              ...next[entryIndex].tasks.filter(t => t.behavior === 'fixed'),
-              ...next[entryIndex].tasks.filter(t => t.behavior !== 'fixed' && !t.done),
-              ...next[entryIndex].tasks.filter(t => t.behavior !== 'fixed' && t.done)
-            ];
-          }
+          sortTasksInPlace(next[entryIndex].tasks);
           if (!persistEntries(next)) new Notice('チェック状態を保存できませんでした。編集モードで更新してください。');
-        },
-        onTaskRestore: (entryIndex, taskIndex) => {
-          const next = cloneEntries(entries);
-          const task = next[entryIndex] && next[entryIndex].tasks ? next[entryIndex].tasks[taskIndex] : null;
-          if (!task) return;
-          task.hidden = false;
-          if (!persistEntries(next)) new Notice('非表示タスクを復元できませんでした。編集モードで更新してください。');
         },
         onEdit: () => {
           const view = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -1437,6 +2261,70 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
           new TimeScheduleBuilderModal(this.app, this, editor, 'edit', block).open();
         }
       });
+    });
+
+    this.registerMarkdownCodeBlockProcessor('timeschedule-sync', async (source, el) => {
+      el.empty();
+      const sync = parseSyncBlock(source);
+      if (!sync.path || !sync.id) {
+        el.createDiv({ cls: 'tsb-sync-error', text: '同期元が見つかりません: path と id を指定してください。' });
+        return;
+      }
+      const file = this.app.vault.getAbstractFileByPath(sync.path);
+      if (!file) {
+        el.createDiv({ cls: 'tsb-sync-error', text: '同期元が見つかりません。' });
+        return;
+      }
+      try {
+        const markdown = await this.app.vault.read(file);
+        const found = findTimeScheduleBlockById(markdown, sync.id);
+        if (!found) {
+          el.createDiv({ cls: 'tsb-sync-error', text: '同期元が見つかりません。' });
+          return;
+        }
+        renderSchedule(el, found.parsed.entries, this.settings, found.parsed.preset || undefined, {
+          showHeader: found.parsed.showHeader,
+          title: found.parsed.title,
+          planned: found.parsed.planned,
+          relativeDate: found.parsed.relativeDate,
+          blockKey: `${sync.path}:${sync.id}`,
+          expandedState: this.taskExpandedState,
+          collapsedState: this.scheduleCollapsedState,
+          editButton: true,
+          onEdit: () => {
+            new Notice('同期元で編集してください。');
+            this.app.workspace.openLinkText(sync.path, '', false);
+          }
+        });
+      } catch (e) {
+        el.createDiv({ cls: 'tsb-sync-error', text: '同期元を読み込めませんでした。' });
+      }
+    });
+
+    this.registerMarkdownCodeBlockProcessor('timeschedule-diff', async (source, el, ctx) => {
+      const options = parseDiffBlock(source);
+      try {
+        const result = await calculateDiffTotals(this.app, { date: options.date, scope: options.scope, sourcePath: ctx && ctx.sourcePath ? ctx.sourcePath : '' });
+        renderDiffBox(el, result, {
+          onEdit: () => {
+            const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+            const activeEditor = this.app.workspace.activeEditor && this.app.workspace.activeEditor.editor ? this.app.workspace.activeEditor.editor : null;
+            const editor = activeEditor || (view && view.editor ? view.editor : null);
+            if (!editor) {
+              new Notice('編集できるMarkdownエディタを開いてください。');
+              return;
+            }
+            const sectionInfo = ctx && typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el) : null;
+            const block = sectionInfo && typeof sectionInfo.lineStart === 'number' && typeof sectionInfo.lineEnd === 'number'
+              ? { start: sectionInfo.lineStart, end: sectionInfo.lineEnd, source }
+              : findCurrentDiffBlock(editor);
+            new TimeScheduleDiffModal(this.app, this, editor, 'edit', block).open();
+          }
+        });
+      } catch (e) {
+        el.empty();
+        el.createDiv({ cls: 'tsb-sync-error', text: 'timeschedule-diff を集計できませんでした。' });
+      }
     });
 
     this.addCommand({
@@ -1471,16 +2359,46 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: 'restore-saved-time-schedule',
+      name: 'Time Schedule: Restore saved schedule',
+      editorCallback: (editor) => {
+        const modal = new TimeScheduleBuilderModal(this.app, this, editor, 'new');
+        const latest = this.getScheduleSnapshots()[0];
+        modal.open();
+        if (latest) modal.restoreSnapshot(latest);
+      }
+    });
+
+    this.addCommand({
+      id: 'timex-insert-difference-box',
+      name: 'timex: Insert difference box',
+      editorCallback: (editor) => new TimeScheduleDiffModal(this.app, this, editor, 'new').open()
+    });
+
+    this.addCommand({
+      id: 'timex-edit-difference-box',
+      name: 'timex: Edit difference box',
+      editorCallback: (editor) => {
+        const block = findCurrentDiffBlock(editor);
+        if (!block) {
+          new Notice('timeschedule-diff ブロック内にカーソルを置いてから実行してください。');
+          return;
+        }
+        new TimeScheduleDiffModal(this.app, this, editor, 'edit', block).open();
+      }
+    });
+
+    this.addCommand({
       id: 'insert-sample-time-schedule-block',
       name: 'Insert time schedule block',
       editorCallback: (editor) => {
         const d = todayISO();
         const sample = [
-          { date: d, priority: '!!!', work: false, time: '05:00', duration: '2h', content: '起床＆整理→腹筋&ぷら下がり→コールドシャワー→発信作成', tasks: [{ text: '水を飲む', done: false, hidden: false, behavior: 'move' }] },
-          { date: d, priority: '!!', work: true, time: '07:55', duration: '5h30m', content: 'スタバ(400×4)', tasks: [{ text: '最重要タスクから着手', done: false, hidden: false, behavior: 'fixed' }] },
+          { date: d, priority: '!!!', productive: false, unproductive: false, time: '05:00', duration: '2h', content: '起床＆整理→腹筋&ぷら下がり→コールドシャワー→発信作成', tasks: [{ text: '水を飲む', done: false, pinned: false, behavior: 'move' }] },
+          { date: d, priority: '!!', productive: true, unproductive: false, time: '07:55', duration: '5h30m', content: 'スタバ(400×4)', tasks: [{ text: '最重要タスクから着手', done: false, pinned: true, behavior: 'fixed' }] },
           { date: d, priority: '!', time: '13:30', duration: '5h', content: '帰宅簡易飯→オランダ屋/家' },
           { date: d, priority: '', time: '19:15', duration: '', content: '帰宅飯→皿洗い→5分てんちゃん' },
-          { date: d, priority: '!!', work: true, time: '20:30', duration: '2h30m', content: '仕事再開', tasks: [] },
+          { date: d, priority: '!!', productive: true, unproductive: false, time: '20:30', duration: '2h30m', content: '仕事再開', tasks: [] },
           { date: d, priority: '', time: '23:00', duration: '', content: '風呂→トゲ考振り返り評価→就寝' }
         ];
         editor.replaceRange(`${buildCodeBlock(sample, { showHeader: true, title: '今日の予定', preset: this.settings.preset || 'softBlue' })}\n`, editor.getCursor());
@@ -1493,9 +2411,38 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
     this.settings.customColors = Object.assign({}, DEFAULT_SETTINGS.customColors, this.settings.customColors || {});
+    this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
   }
 
   async saveSettings() {
+    this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
     await this.saveData(this.settings);
+  }
+
+  getScheduleSnapshots() {
+    this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
+    return this.settings.scheduleSnapshots;
+  }
+
+  async saveScheduleSnapshot(snapshot) {
+    const snapshots = this.getScheduleSnapshots();
+    const savedAt = new Date().toISOString();
+    const label = `${cleanMetaValue(snapshot.label) || 'Saved schedule'} ${savedAt.slice(5, 16).replace('T', ' ')}`;
+    const next = {
+      snapshotId: generateSnapshotId(),
+      savedAt,
+      label,
+      entries: cloneEntries(snapshot.entries || []),
+      options: {
+        showHeader: !!(snapshot.options && snapshot.options.showHeader),
+        title: cleanMetaValue(snapshot.options && snapshot.options.title),
+        preset: snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : '',
+        planned: !!(snapshot.options && snapshot.options.planned),
+        relativeDate: !!(snapshot.options && snapshot.options.relativeDate)
+      },
+      originalSyncId: cleanMetaValue(snapshot.originalSyncId)
+    };
+    this.settings.scheduleSnapshots = [next, ...snapshots].slice(0, 20);
+    await this.saveSettings();
   }
 };
