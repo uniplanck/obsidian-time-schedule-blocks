@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.15
+
+- Added iPhone 表示幅 controls inside mobile 詳細設定 for rendered Time Schedule Blocks.
+- Defaulted mobile rendered blocks to 広め with a small side margin, without changing global Obsidian note padding.
+- Added opt-in `cssclasses: tsb-mobile-page-tight` CSS support for notes that should reduce reading-view padding.
+
 ## 0.10.14
 
 - Added an iPhone-accessible 表示サイズ control inside mobile 詳細設定 for the `/time` edit popup.
