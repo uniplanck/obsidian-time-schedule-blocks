@@ -1,9 +1,101 @@
 # Changelog
 
+## 0.10.11
+
+- Restored the mobile header/meta controls inside a visible 詳細設定 section below the state controls.
+- Kept the v0.10.10 compact mobile card layout while ordering expanded rows as date/start, duration/priority, status, title, and actions.
+- Preserved desktop editor and `/timex` behavior.
+
+## 0.10.10
+
+- Collapsed mobile 詳細設定 by default and tightened its expanded controls.
+- Repaired mobile editor card readability for start time, duration, status, and operation rows.
+- Preserved desktop editor, `/time`, and `/timex` behavior outside the mobile editor UI.
+
+## 0.10.9
+
+- Reduced mobile expanded card height and tightened date, start time, duration, priority, status, and action rows.
+- Added compact mobile density classes and a 詳細設定 section for desktop-meta controls.
+- Preserved collapsed mobile Preview with an expanded height around 32dvh.
+
+## 0.10.8
+
+- Compacted the separate mobile `/time` card editor with grouped date, time, duration, priority, status, and action rows.
+- Exposed the existing desktop builder controls on mobile in a compact top tool area, including header, sync ID, option toggles, task display mode, mode, target, and color.
+- Kept mobile Preview collapsed by default with a smaller expanded height.
+
+## 0.10.7
+
+- Rebuilt the Obsidian Mobile `/time` builder with separate `tsb-mobile-card-list` / `tsb-mobile-card` DOM instead of desktop grid rows.
+- Added full-width mobile card summaries with row number, date/today, start time, duration, title, and productive/unproductive state.
+- Kept mobile Preview collapsed by default with an internal scroll area around 40dvh and normal footer scrolling.
+
+## 0.10.6
+
+- Fixed the Obsidian Mobile `/time` builder so schedule rows become full-width cards instead of a squeezed desktop grid.
+- Added a mobile-only vertical card editor with clear groups for date, start, duration, priority, productive/unproductive/task, title, and actions.
+- Kept mobile Preview collapsed by default and footer actions reachable through normal vertical scrolling.
+
+## 0.10.5
+
+- Rebuilt mobile builder rows as tappable summary cards with a single expanded full-width editor.
+- Stacked all mobile row edit controls at touch-friendly height so inputs are not clipped behind a tiny band.
+- Kept mobile Preview collapsed by default and scrollable below the editor when opened.
+
+## 0.10.4
+
+- Fixed the iPhone builder modal touch/input handling so date, time, duration, content, priority, row toggles, and row actions are actually tappable/editable.
+- Made the mobile preview collapsible with a practical scrollable height around 260px / 34dvh.
+
+## 0.10.3
+
+- Fixed builder modal scrolling on iPhone with a dedicated scroll body, safe viewport height, and reachable footer controls.
+- Compact mobile builder rows so date, time, duration, content, toggles, and row actions stay reachable without horizontal clipping.
+- Added explicit `保存` / `閉じる` buttons.
+- Added saved schedule snapshots in `data.json` with `状態保存` / `復元`; restore creates a new block with a new sync ID.
+
+## 0.10.2
+
+- Improved mobile and touch layouts for the builder modal, rendered schedules, and timex difference cards.
+- Mobile schedule rows now use readable cards with touch-friendly controls and split time fields.
+
+## 0.10.1
+
+- Redesigned `timeschedule-diff` into separate productive and unproductive sections.
+- Emphasized the productive section and made unproductive totals visually secondary.
+- Replaced the row `tasks` text with subtle `●` / `○` task markers.
+- Fixed duration badges to use consistent right-aligned width.
+
+## 0.10.0
+
+- Added row-click schedule and nested child-task toggles without visible toggle buttons.
+- Added `timeschedule-diff` and `/timex` commands for planned vs actual productive/unproductive differences.
+- Restored child task hidden behavior with bulk panel controls and completed display mode in the builder.
+
+## 0.9.0
+
+- Added nested child tasks up to 3 levels with rendered checkboxes and builder editing.
+- Added header click collapse for schedule body.
+- Added per-block planned summary labels and relative date badges.
+- Preserved open task panels after checkbox changes.
+
+## 0.8.0
+
+- Fixed child task edit/add/delete persistence.
+- Added `@syncId` and read-only `timeschedule-sync` rendering.
+- Added productive/unproductive exclusive row tracking and totals.
+- Improved follow-time reverse duration updates and precise minute handling.
+
+## 0.7.2
+
+- Removed child task hide/restore UI and stopped saving hidden task markers.
+- Fixed child task add/delete so existing tasks are preserved.
+- Unified child task order: pinned, active, then completed.
+
 ## 0.7.1
 
 - Fixed priority badge placement before duration in right metadata.
-- Improved child task toggles, hidden task restore, pinned behavior, and builder stability.
+- Improved child task toggles, pinned behavior, and builder stability.
 - Kept compact duration labels such as `2h30m` and `45m`.
 
 ## 0.7.0
@@ -11,8 +103,7 @@
 - Added per-row work tracking with a 💼 toggle.
 - Header now shows total work scheduled time as `仕事予定時間 hh:mm` when work rows exist.
 - Added child tasks for each schedule row. Click a schedule row to expand/collapse its tasks.
-- Added task checkbox behavior: move completed tasks down, hide completed tasks, or keep tasks fixed.
-- Added hidden task restore list inside the builder popup.
+- Added task checkbox behavior: move completed tasks down or keep tasks fixed.
 - Added drag-and-drop reordering for schedule rows and child tasks.
 - Added 26:00-style date rollover support for start/end time display and manual input.
 - Stored color preset per block with `@preset=...` so edited colors update reliably.
