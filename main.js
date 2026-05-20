@@ -1090,6 +1090,7 @@ class TimeScheduleBuilderModal extends Modal {
     this.followTimeMode = !!plugin.settings.followTimeMode;
     this.taskDisplayMode = 'open';
     this.previewCollapsed = isMobileLayout();
+    this.mobileDetailOpen = false;
     this.mobileExpandedRowIndex = 0;
   }
 
@@ -1115,9 +1116,9 @@ class TimeScheduleBuilderModal extends Modal {
     const mobileMode = isMobileLayout();
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011' : ''}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012' : ''}` });
 
-    rootEl.createEl('h2', { text: this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule' });
+    rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
 
     const createSnapshotBar = () => {
       const snapshots = this.plugin.getScheduleSnapshots();
@@ -1145,8 +1146,19 @@ class TimeScheduleBuilderModal extends Modal {
     };
     if (mobileMode) createSnapshotBar();
 
-    const toolbarHost = mobileMode ? rootEl.createEl('details', { cls: 'tsb-mobile-meta-compact tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011' }) : rootEl;
-    if (mobileMode) toolbarHost.createEl('summary', { text: '詳細設定' });
+    let detailPanel = null;
+    if (mobileMode) {
+      const detailTrigger = rootEl.createEl('button', { text: '詳細設定', cls: 'tsb-mobile-detail-trigger tsb-mobile-controls-restore-v01012' });
+      detailTrigger.type = 'button';
+      detailTrigger.setAttribute('aria-expanded', this.mobileDetailOpen ? 'true' : 'false');
+      detailPanel = rootEl.createDiv({ cls: `tsb-mobile-meta-compact tsb-mobile-meta-panel tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 ${this.mobileDetailOpen ? '' : 'is-collapsed'}` });
+      detailTrigger.onclick = () => {
+        this.mobileDetailOpen = !this.mobileDetailOpen;
+        detailTrigger.setAttribute('aria-expanded', this.mobileDetailOpen ? 'true' : 'false');
+        detailPanel.toggleClass('is-collapsed', !this.mobileDetailOpen);
+      };
+    }
+    const toolbarHost = mobileMode ? detailPanel : rootEl;
     const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
     modeWrap.createEl('label', { text: 'Mode' });
@@ -1314,12 +1326,7 @@ class TimeScheduleBuilderModal extends Modal {
 
     if (!mobileMode) createSnapshotBar();
 
-    this.table = rootEl.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
-    this.renderRows();
-
-    const actions = rootEl.createDiv({ cls: 'tsb-builder-actions' });
-    const addBtn = actions.createEl('button', { text: '+ 行を追加' });
-    addBtn.onclick = () => {
+    const addScheduleEntry = () => {
       this.syncEntriesFromInputs();
       if (this.followTimeMode) this.applyFollowTimes();
       const prev = this.entries[this.entries.length - 1] || null;
@@ -1329,6 +1336,21 @@ class TimeScheduleBuilderModal extends Modal {
       if (this.followTimeMode) this.applyFollowTimes();
       this.render();
     };
+
+    if (mobileMode) {
+      const mobileTopActions = rootEl.createDiv({ cls: 'tsb-mobile-row-add-actions tsb-mobile-controls-restore-v01012' });
+      const mobileTopAddBtn = mobileTopActions.createEl('button', { text: '予定を追加', cls: 'tsb-mobile-row-add-button' });
+      mobileTopAddBtn.type = 'button';
+      mobileTopAddBtn.onclick = addScheduleEntry;
+    }
+
+    this.table = rootEl.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
+    this.renderRows();
+
+    const actions = rootEl.createDiv({ cls: 'tsb-builder-actions' });
+    const addBtn = actions.createEl('button', { text: mobileMode ? '予定を追加' : '+ 行を追加', cls: mobileMode ? 'tsb-mobile-row-add-button tsb-mobile-controls-restore-v01012' : '' });
+    addBtn.type = 'button';
+    addBtn.onclick = addScheduleEntry;
 
     const todayBtn = actions.createEl('button', { text: '今日を全行に適用' });
     todayBtn.onclick = () => {

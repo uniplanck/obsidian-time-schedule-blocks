@@ -3721,6 +3721,46 @@ body.is-phone .tsb-builder-modal .tsb-row-status-group .tsb-group-label,
   min-width: 0 !important;
 }
 
+/* v0.10.12 mobile controls restore. */
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-controls-restore-v01012 {
+  min-width: 0 !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-detail-trigger.tsb-mobile-controls-restore-v01012 {
+  display: block !important;
+  width: 100% !important;
+  min-height: 38px !important;
+  margin: 0 0 6px !important;
+  border-radius: 6px !important;
+  font-size: 16px !important;
+  line-height: 1.15 !important;
+  text-align: left !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-meta-panel.tsb-mobile-controls-restore-v01012 {
+  margin: 0 0 6px !important;
+  overflow: visible !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-meta-panel.tsb-mobile-controls-restore-v01012.is-collapsed {
+  display: none !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-row-add-actions.tsb-mobile-controls-restore-v01012 {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  margin: 0 0 7px !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-row-add-button.tsb-mobile-controls-restore-v01012,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-row-add-actions.tsb-mobile-controls-restore-v01012 .tsb-mobile-row-add-button {
+  width: 100% !important;
+  min-height: 40px !important;
+  border-radius: 6px !important;
+  font-size: 16px !important;
+  line-height: 1.15 !important;
+}
+
 .tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-readability-v01010 {
   --tsb-mobile-control-h: 40px;
 }
