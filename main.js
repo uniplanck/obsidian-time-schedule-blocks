@@ -1125,6 +1125,42 @@ class TimeScheduleBuilderModal extends Modal {
     this.mobileExpandedRowIndex = 0;
   }
 
+  createMobileDensityControl(toolbar, rootEl) {
+    const densityChoices = [80, 90, 100, 110];
+    const wrap = toolbar.createDiv({ cls: 'tsb-mobile-inline-density-v01014 tsb-field-inline' });
+    wrap.createEl('label', { text: '表示サイズ' });
+    const choices = wrap.createDiv({ cls: 'tsb-mobile-inline-density-v01014-choices' });
+    const input = wrap.createEl('input', { type: 'number' });
+    input.min = '80';
+    input.max = '110';
+    input.step = '1';
+    input.setAttribute('inputmode', 'numeric');
+    const readValue = () => clampNumber(this.plugin.settings.mobilePopupDensityPercent, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+    const refreshActive = () => {
+      const current = readValue();
+      input.value = String(current);
+      choices.querySelectorAll('button').forEach(btn => {
+        btn.classList.toggle('is-active', Number(btn.dataset.density) === current);
+      });
+    };
+    const applyValue = async (value) => {
+      const next = clampNumber(value, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
+      this.plugin.settings.mobilePopupDensityPercent = next;
+      applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
+      refreshActive();
+      await this.plugin.saveSettings();
+    };
+    densityChoices.forEach(value => {
+      const btn = choices.createEl('button', { text: String(value), cls: 'tsb-mini-button' });
+      btn.type = 'button';
+      btn.dataset.density = String(value);
+      btn.onclick = () => applyValue(value);
+    });
+    input.addEventListener('change', () => applyValue(input.value));
+    input.addEventListener('blur', () => refreshActive());
+    refreshActive();
+  }
+
   defaultEntries() {
     const d = todayISO();
     return [
@@ -1147,7 +1183,7 @@ class TimeScheduleBuilderModal extends Modal {
     const mobileMode = isMobileLayout();
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013' : ''}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014' : ''}` });
     if (mobileMode) applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
 
     rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
@@ -1192,6 +1228,7 @@ class TimeScheduleBuilderModal extends Modal {
     }
     const toolbarHost = mobileMode ? detailPanel : rootEl;
     const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
+    if (mobileMode) this.createMobileDensityControl(toolbar, rootEl);
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
     modeWrap.createEl('label', { text: 'Mode' });
     const modeSelect = modeWrap.createEl('select');

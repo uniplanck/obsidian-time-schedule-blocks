@@ -1,7 +1,7 @@
 {
   "id": "time-schedule-blocks",
   "name": "Time Schedule Blocks",
-  "version": "0.10.13",
+  "version": "0.10.14",
   "minAppVersion": "1.5.0",
   "description": "Create and edit visual time schedule blocks with work totals, child tasks, duration ranges, presets, and a form builder.",
   "author": "OpenAI",

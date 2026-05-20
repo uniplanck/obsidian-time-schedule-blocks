@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.14
+
+- Added an iPhone-accessible 表示サイズ control inside mobile 詳細設定 for the `/time` edit popup.
+- Reused the existing mobile popup density setting so quick choices persist and update the open popup.
+- Preserved the v0.10.13 compact density behavior and restored mobile header/meta controls.
+
 ## 0.10.13
 
 - Added numeric mobile/SP edit popup density settings with a default 90% compact layout.

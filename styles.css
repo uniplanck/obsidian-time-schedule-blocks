@@ -4084,3 +4084,44 @@ body.is-phone .tsb-builder-modal .tsb-row-status-group .tsb-group-label,
   white-space: nowrap !important;
   writing-mode: horizontal-tb !important;
 }
+
+/* v0.10.14 inline mobile display size control. */
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014.tsb-field-inline {
+  display: grid !important;
+  grid-column: 1 / -1 !important;
+  grid-template-columns: auto minmax(0, 1fr) 52px !important;
+  gap: 5px !important;
+  align-items: center !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014.tsb-field-inline label {
+  min-width: max-content !important;
+  font-size: var(--tsb-mobile-label-font) !important;
+  line-height: 1.1 !important;
+  white-space: nowrap !important;
+  word-break: keep-all !important;
+  writing-mode: horizontal-tb !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014-choices {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014-choices button,
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014.tsb-field-inline input {
+  min-height: calc(var(--tsb-mobile-control-h) - 8px) !important;
+  height: calc(var(--tsb-mobile-control-h) - 8px) !important;
+  padding: 2px 5px !important;
+  font-size: .78rem !important;
+  line-height: 1 !important;
+  text-align: center !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-mobile-density-setting-v01013 .tsb-mobile-inline-density-v01014-choices button.is-active {
+  border-color: rgba(59, 130, 246, 0.62) !important;
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: var(--text-normal) !important;
+}
