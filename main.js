@@ -11,6 +11,8 @@ const DEFAULT_SETTINGS = {
   mobilePopupDensityPercent: 90,
   mobilePopupControlHeightPx: 38,
   mobilePopupCardPaddingPx: 7,
+  mobileBlockWidthMode: 'wide',
+  mobileBlockSideMarginPx: 10,
   scheduleSnapshots: [],
   customColors: {
     blockBg: '#eef6ff',
@@ -52,6 +54,22 @@ function applyMobilePopupAppearanceVars(el, settings) {
   el.style.setProperty('--tsb-mobile-card-pad', `${appearance.cardPadding}px`);
   el.style.setProperty('--tsb-mobile-gap', `${appearance.gap}px`);
   el.style.setProperty('--tsb-mobile-label-font', `${appearance.labelFont}rem`);
+}
+
+function normalizeMobileBlockWidthMode(value) {
+  return ['standard', 'wide', 'full', 'custom'].includes(value) ? value : DEFAULT_SETTINGS.mobileBlockWidthMode;
+}
+
+function getMobileBlockSideMarginPx(settings) {
+  return clampNumber(settings.mobileBlockSideMarginPx, 0, 48, DEFAULT_SETTINGS.mobileBlockSideMarginPx);
+}
+
+function applyMobileBlockWidthVars(el, settings) {
+  const mode = normalizeMobileBlockWidthMode(settings.mobileBlockWidthMode);
+  const sideMargin = mode === 'full' ? 4 : getMobileBlockSideMarginPx(settings);
+  el.addClass('tsb-mobile-block-width-v01015');
+  ['standard', 'wide', 'full', 'custom'].forEach(value => el.toggleClass(`tsb-mobile-width-${value}`, mode === value));
+  el.style.setProperty('--tsb-mobile-block-side-margin', `${sideMargin}px`);
 }
 
 const PRESETS = {
@@ -699,6 +717,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   container.addClass('tsb-schedule');
   container.toggleClass('tsb-compact', !!settings.compact);
   applyColorVars(container, settings, presetOverride);
+  if (!options.disableMobileBlockWidth) applyMobileBlockWidthVars(container, settings);
   const expandedState = options.expandedState || new Map();
   const collapsedState = options.collapsedState || new Map();
   const blockKey = options.blockKey || options.syncId || '';
@@ -1161,6 +1180,52 @@ class TimeScheduleBuilderModal extends Modal {
     refreshActive();
   }
 
+  createMobileBlockWidthControl(toolbar) {
+    const modeChoices = [
+      ['standard', '標準'],
+      ['wide', '広め'],
+      ['full', '全幅']
+    ];
+    const wrap = toolbar.createDiv({ cls: 'tsb-mobile-block-width-v01015 tsb-field-inline' });
+    wrap.createEl('label', { text: '表示幅' });
+    const choices = wrap.createDiv({ cls: 'tsb-mobile-block-width-v01015-choices' });
+    const input = wrap.createEl('input', { type: 'number' });
+    input.min = '0';
+    input.max = '48';
+    input.step = '1';
+    input.setAttribute('inputmode', 'numeric');
+    input.setAttribute('aria-label', '表示幅の左右余白px');
+    const readMode = () => normalizeMobileBlockWidthMode(this.plugin.settings.mobileBlockWidthMode);
+    const readMargin = () => getMobileBlockSideMarginPx(this.plugin.settings);
+    const refreshActive = () => {
+      const current = readMode();
+      input.value = String(readMargin());
+      choices.querySelectorAll('button').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.widthMode === current);
+      });
+    };
+    const applyMode = async (mode) => {
+      this.plugin.settings.mobileBlockWidthMode = normalizeMobileBlockWidthMode(mode);
+      refreshActive();
+      await this.plugin.saveSettings();
+    };
+    const applyCustomMargin = async (value) => {
+      this.plugin.settings.mobileBlockSideMarginPx = clampNumber(value, 0, 48, DEFAULT_SETTINGS.mobileBlockSideMarginPx);
+      this.plugin.settings.mobileBlockWidthMode = 'custom';
+      refreshActive();
+      await this.plugin.saveSettings();
+    };
+    modeChoices.forEach(([value, label]) => {
+      const btn = choices.createEl('button', { text: label, cls: 'tsb-mini-button' });
+      btn.type = 'button';
+      btn.dataset.widthMode = value;
+      btn.onclick = () => applyMode(value);
+    });
+    input.addEventListener('change', () => applyCustomMargin(input.value));
+    input.addEventListener('blur', () => refreshActive());
+    refreshActive();
+  }
+
   defaultEntries() {
     const d = todayISO();
     return [
@@ -1229,6 +1294,7 @@ class TimeScheduleBuilderModal extends Modal {
     const toolbarHost = mobileMode ? detailPanel : rootEl;
     const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
     if (mobileMode) this.createMobileDensityControl(toolbar, rootEl);
+    if (mobileMode) this.createMobileBlockWidthControl(toolbar);
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
     modeWrap.createEl('label', { text: 'Mode' });
     const modeSelect = modeWrap.createEl('select');
@@ -2103,7 +2169,7 @@ class TimeScheduleBuilderModal extends Modal {
     if (!this.previewEl) return;
     this.syncEntriesFromInputs();
     if (this.followTimeMode) this.applyFollowTimes();
-    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode });
+    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, disableMobileBlockWidth: true });
   }
 }
 
@@ -2280,6 +2346,23 @@ class TimeScheduleSettingTab extends PluginSettingTab {
     addMobileNumberSetting('mobilePopupDensityPercent', 'SP編集ポップアップ密度', 'Obsidian Mobileの編集ポップアップ全体の密度です。', 80, 110, 1, '%');
     addMobileNumberSetting('mobilePopupControlHeightPx', 'SP操作ボタン高さ px', 'モバイル編集ポップアップ内の操作ボタン高さです。', 34, 48, 1, 'px');
     addMobileNumberSetting('mobilePopupCardPaddingPx', 'SPカード余白 px', 'モバイル編集カード内側の余白です。', 4, 12, 1, 'px');
+
+    containerEl.createEl('h3', { text: 'モバイル/SP表示幅' });
+    new Setting(containerEl)
+      .setName('SP表示幅')
+      .setDesc('iPhoneの閲覧/プレビューでTime Schedule Blocksだけ横幅を広げます。')
+      .addDropdown(drop => {
+        drop.addOption('standard', '標準');
+        drop.addOption('wide', '広め');
+        drop.addOption('full', '全幅');
+        drop.addOption('custom', 'カスタム');
+        drop.setValue(normalizeMobileBlockWidthMode(this.plugin.settings.mobileBlockWidthMode));
+        drop.onChange(async value => {
+          this.plugin.settings.mobileBlockWidthMode = normalizeMobileBlockWidthMode(value);
+          await this.plugin.saveSettings();
+        });
+      });
+    addMobileNumberSetting('mobileBlockSideMarginPx', 'SP表示幅 左右余白 px', '広め/カスタム時の左右余白です。', 0, 48, 1, 'px');
 
     containerEl.createEl('h3', { text: 'Custom colors' });
     containerEl.createDiv({ cls: 'setting-item-description', text: 'Custom is used only when Color preset is set to Custom.' });
@@ -2529,6 +2612,8 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
     this.settings.mobilePopupDensityPercent = clampNumber(this.settings.mobilePopupDensityPercent, 80, 110, DEFAULT_SETTINGS.mobilePopupDensityPercent);
     this.settings.mobilePopupControlHeightPx = clampNumber(this.settings.mobilePopupControlHeightPx, 34, 48, DEFAULT_SETTINGS.mobilePopupControlHeightPx);
     this.settings.mobilePopupCardPaddingPx = clampNumber(this.settings.mobilePopupCardPaddingPx, 4, 12, DEFAULT_SETTINGS.mobilePopupCardPaddingPx);
+    this.settings.mobileBlockWidthMode = normalizeMobileBlockWidthMode(this.settings.mobileBlockWidthMode);
+    this.settings.mobileBlockSideMarginPx = getMobileBlockSideMarginPx(this.settings);
     this.settings.customColors = Object.assign({}, DEFAULT_SETTINGS.customColors, this.settings.customColors || {});
     this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
   }

@@ -2,6 +2,12 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.15
+
+- Added mobile 表示幅 controls for rendered Time Schedule Blocks: 標準 / 広め / 全幅 plus px margin.
+- Default mobile display is 広め with a small side margin, applied only to Time Schedule Blocks.
+- Optional note CSS class: add `cssclasses: tsb-mobile-page-tight` in frontmatter to tighten the note page padding on that note only.
+
 ## v0.10.14
 
 - Added 表示サイズ quick controls inside mobile 詳細設定 for the `/time` edit popup.
