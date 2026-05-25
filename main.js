@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, Modal, Notice, MarkdownView } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, Modal, Notice, MarkdownView, Platform } = require('obsidian');
 
 const DEFAULT_SETTINGS = {
   preset: 'softBlue',
@@ -222,8 +222,18 @@ function ensureMinuteOption(select, minute) {
   if (!exists) select.createEl('option', { value: minute, text: minute });
 }
 
-function isMobileLayout() {
-  if (typeof document !== 'undefined' && document.body && (document.body.hasClass?.('is-mobile') || document.body.hasClass?.('is-phone') || document.body.classList?.contains('is-mobile') || document.body.classList?.contains('is-phone'))) return true;
+function isMobileLayout(contextEl) {
+  if (Platform && (Platform.isMobileApp || Platform.isPhone)) return true;
+  if (typeof document !== 'undefined') {
+    const body = document.body;
+    if (body && (body.hasClass?.('is-mobile') || body.hasClass?.('is-phone') || body.classList?.contains('is-mobile') || body.classList?.contains('is-phone'))) return true;
+    const app = document.querySelector('.app-container');
+    if (app && (app.classList?.contains('is-mobile') || app.classList?.contains('is-phone'))) return true;
+  }
+  if (contextEl && typeof contextEl.getBoundingClientRect === 'function') {
+    const width = contextEl.getBoundingClientRect().width;
+    if (width > 0 && width <= 700) return true;
+  }
   return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
 }
 
@@ -395,6 +405,7 @@ function normalizeEntry(entry) {
     date: entry && entry.date ? entry.date : '',
     time: entry && entry.time ? entry.time : '',
     duration: entry && entry.duration ? entry.duration : '',
+    allDay: !!(entry && entry.allDay),
     priority: entry && entry.priority ? entry.priority : '',
     productive,
     unproductive,
@@ -456,21 +467,34 @@ function parseScheduleLine(line) {
   let priority = '';
   let productive = false;
   let unproductive = false;
+  let allDay = false;
 
   let m = left.match(/^(\d{2,4}[\/\-]\d{1,2}[\/\-]\d{1,2})\s*[- ]\s*(\d{1,3}:\d{1,2})$/);
   if (m) {
     date = toIsoDate(m[1]);
     time = normalizeTime(m[2]);
   } else {
+    m = left.match(/^(\d{2,4}[\/\-]\d{1,2}[\/\-]\d{1,2})$/);
+    if (m) {
+      date = toIsoDate(m[1]);
+      allDay = true;
+    } else {
     m = left.match(/^(\d{1,3}:\d{1,2})$/);
     if (m) time = normalizeTime(m[1]);
     else time = left;
+    }
   }
 
   const priorityMatch = right.match(/^(!!!|!!|!)(?:[_\s]+|$)(.*)$/);
   if (priorityMatch) {
     priority = priorityMatch[1];
     right = String(priorityMatch[2] || '').trim();
+  }
+
+  const allDayMatch = right.match(/^(allDay|allday|終日)(?:[_\s]+|$)(.*)$/i);
+  if (allDayMatch) {
+    allDay = true;
+    right = String(allDayMatch[2] || '').trim();
   }
 
   const kindMatch = right.match(/^(productive|生産|work|仕事|💼|unproductive|非生産)(?:[_\s]+|$)(.*)$/i);
@@ -491,7 +515,7 @@ function parseScheduleLine(line) {
     }
   }
 
-  return normalizeEntry({ date, time, duration, priority, productive, unproductive, content: right, tasks: [] });
+  return normalizeEntry({ date, time, duration, allDay, priority, productive, unproductive, content: right, tasks: [] });
 }
 
 function parseBlock(source) {
@@ -592,15 +616,16 @@ function entryToLine(entry) {
   entry = normalizeEntry(entry);
   const date = isoToLineDate(entry.date);
   const time = normalizeTime(entry.time || '');
-  const duration = normalizeDuration(entry.duration || '');
+  const duration = entry.allDay ? '' : normalizeDuration(entry.duration || '');
   const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
   const productive = !!entry.productive;
   const unproductive = !!entry.unproductive && !productive;
   const content = String(entry.content || '').trim();
-  if (!time && !content && !(entry.tasks || []).length) return '';
-  const left = date ? `${date}-${time || '00:00'}` : (time || '00:00');
+  if (!entry.allDay && !time && !content && !(entry.tasks || []).length) return '';
+  if (entry.allDay && !date && !content && !(entry.tasks || []).length) return '';
+  const left = entry.allDay ? (date || isoToLineDate(todayISO())) : (date ? `${date}-${time || '00:00'}` : (time || '00:00'));
   const kind = productive ? 'productive_' : (unproductive ? 'unproductive_' : '');
-  const prefix = `${priority ? `${priority}_` : ''}${kind}${duration ? `${duration}_` : ''}`;
+  const prefix = `${priority ? `${priority}_` : ''}${entry.allDay ? 'allDay_' : ''}${kind}${duration ? `${duration}_` : ''}`;
   const right = `${prefix}${content || '予定'}`;
   const lines = [`${left}｜${right}`];
   pruneEmptyTasks(entry.tasks || []).map(task => taskToLines(task)).filter(Boolean).forEach(line => lines.push(line));
@@ -715,6 +740,8 @@ function isInteractiveTarget(event) {
 function renderSchedule(container, entries, settings, presetOverride, options = {}) {
   container.empty();
   container.addClass('tsb-schedule');
+  const mobileLayout = isMobileLayout(container);
+  container.toggleClass('tsb-mobile-reopen-fix-v01016', mobileLayout);
   container.toggleClass('tsb-compact', !!settings.compact);
   applyColorVars(container, settings, presetOverride);
   if (!options.disableMobileBlockWidth) applyMobileBlockWidthVars(container, settings);
@@ -748,9 +775,9 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     }
   }
 
-  const valid = (entries || []).map(normalizeEntry).filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
-  const productiveMinutes = valid.reduce((sum, entry) => sum + (entry.productive ? durationToMinutes(entry.duration) : 0), 0);
-  const unproductiveMinutes = valid.reduce((sum, entry) => sum + (entry.unproductive ? durationToMinutes(entry.duration) : 0), 0);
+  const valid = (entries || []).map(normalizeEntry).filter(e => e.allDay || normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
+  const productiveMinutes = valid.reduce((sum, entry) => sum + (!entry.allDay && entry.productive ? durationToMinutes(entry.duration) : 0), 0);
+  const unproductiveMinutes = valid.reduce((sum, entry) => sum + (!entry.allDay && entry.unproductive ? durationToMinutes(entry.duration) : 0), 0);
 
   if (options.showHeader || productiveMinutes > 0 || unproductiveMinutes > 0) {
     const header = container.createDiv({ cls: 'tsb-header' });
@@ -793,24 +820,30 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
     const rowWrap = body.createDiv({ cls: 'tsb-row-wrap' });
     entry = normalizeEntry(entry);
-    const row = rowWrap.createDiv({ cls: `tsb-row ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.productive ? 'tsb-work-row' : ''} ${entry.unproductive ? 'tsb-unproductive-row' : ''}` });
-    if (settings.showDateBadge && entry.date) {
+    const row = rowWrap.createDiv({ cls: `tsb-row ${entry.allDay ? 'tsb-all-day-row' : ''} ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.productive ? 'tsb-work-row' : ''} ${entry.unproductive ? 'tsb-unproductive-row' : ''}` });
+    if ((settings.showDateBadge || entry.allDay) && entry.date) {
       row.createSpan({ cls: `tsb-date-badge ${options.relativeDate ? 'tsb-relative-date' : ''}`, text: options.relativeDate ? relativeDateLabel(entry.date) : isoToDay(entry.date) });
     }
-    const timeWrap = row.createSpan({ cls: 'tsb-time-wrap' });
-    timeWrap.createSpan({ cls: 'tsb-time-badge', text: displayTimeRange(entry) });
+    if (!entry.allDay) {
+      const timeWrap = row.createSpan({ cls: 'tsb-time-wrap' });
+      timeWrap.createSpan({ cls: 'tsb-time-badge', text: displayTimeRange(entry) });
+    }
     const allTasks = entry.tasks || [];
     const visibleTasks = sortTasksForDisplay(allTasks).filter(task => task.text);
     row.createSpan({ cls: `tsb-task-marker ${visibleTasks.length ? 'has-tasks' : 'no-tasks'}`, text: visibleTasks.length ? '●' : '○' });
     row.createSpan({ cls: 'tsb-content', text: String(entry.content || '予定').trim() });
     const meta = row.createDiv({ cls: 'tsb-right-meta' });
-    if (entry.productive) meta.createSpan({ cls: 'tsb-work-badge', text: '生産' });
-    if (entry.unproductive) meta.createSpan({ cls: 'tsb-unproductive-badge', text: '非生産' });
-    if (priority) {
-      meta.createSpan({ cls: `tsb-priority-badge tsb-priority-badge-${priority.length}`, text: priority });
-    }
-    if (entry.duration) {
-      meta.createSpan({ cls: 'tsb-duration-badge', text: normalizeDuration(entry.duration) });
+    if (entry.allDay) {
+      meta.createSpan({ cls: 'tsb-all-day-badge', text: '終日' });
+    } else {
+      if (entry.productive) meta.createSpan({ cls: 'tsb-work-badge', text: '生産' });
+      if (entry.unproductive) meta.createSpan({ cls: 'tsb-unproductive-badge', text: '非生産' });
+      if (priority) {
+        meta.createSpan({ cls: `tsb-priority-badge tsb-priority-badge-${priority.length}`, text: priority });
+      }
+      if (entry.duration) {
+        meta.createSpan({ cls: 'tsb-duration-badge', text: normalizeDuration(entry.duration) });
+      }
     }
 
     if (visibleTasks.length) {
@@ -912,6 +945,7 @@ function collectDiffTotalsFromMarkdown(markdown, date) {
         parsed.entries.forEach(entry => {
           const e = normalizeEntry(entry);
           if (toIsoDate(e.date) !== date) return;
+          if (e.allDay) return;
           const minutes = durationToMinutes(e.duration);
           if (e.productive) {
             if (parsed.planned) totals.plannedProductive += minutes;
@@ -1226,12 +1260,58 @@ class TimeScheduleBuilderModal extends Modal {
     refreshActive();
   }
 
+  openMobileBottomSheet(title, renderBody, onApply) {
+    if (this.mobileSheetEl) this.mobileSheetEl.remove();
+    const overlay = this.contentEl.createDiv({ cls: 'tsb-mobile-bottom-sheet-v01016' });
+    const sheet = overlay.createDiv({ cls: 'tsb-mobile-bottom-sheet-panel' });
+    const header = sheet.createDiv({ cls: 'tsb-mobile-bottom-sheet-header' });
+    header.createSpan({ cls: 'tsb-mobile-bottom-sheet-title', text: title });
+    const close = header.createEl('button', { text: '閉じる', cls: 'tsb-mini-button' });
+    close.type = 'button';
+    const body = sheet.createDiv({ cls: 'tsb-mobile-bottom-sheet-body' });
+    const controls = renderBody(body) || {};
+    const footer = sheet.createDiv({ cls: 'tsb-mobile-bottom-sheet-footer' });
+    const cancel = footer.createEl('button', { text: 'キャンセル', cls: 'tsb-mini-button' });
+    cancel.type = 'button';
+    const done = footer.createEl('button', { text: '完了', cls: 'tsb-mini-button mod-cta' });
+    done.type = 'button';
+    const dismiss = () => {
+      overlay.remove();
+      if (this.mobileSheetEl === overlay) this.mobileSheetEl = null;
+    };
+    close.onclick = dismiss;
+    cancel.onclick = dismiss;
+    overlay.onclick = event => {
+      if (event.target === overlay) dismiss();
+    };
+    done.onclick = () => {
+      if (typeof onApply === 'function') onApply(controls);
+      dismiss();
+    };
+    this.mobileSheetEl = overlay;
+  }
+
+  createMobileSheetButton(parent, label, valueText, onOpen, disabled = false) {
+    const btn = parent.createEl('button', { text: valueText || '未設定', cls: 'tsb-mobile-sheet-trigger tsb-mobile-bottom-sheet-v01016-trigger' });
+    btn.type = 'button';
+    btn.setAttribute('aria-label', label);
+    btn.disabled = !!disabled;
+    btn.onclick = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!btn.disabled && typeof onOpen === 'function') onOpen(btn);
+    };
+    return btn;
+  }
+
   defaultEntries() {
     const d = todayISO();
+    const first = { date: d, priority: '', productive: false, unproductive: false, allDay: false, time: currentTimeHHMM(), duration: '', content: '', tasks: [] };
+    if (isMobileLayout()) return [first];
     return [
-      { date: d, priority: '', productive: false, unproductive: false, time: currentTimeHHMM(), duration: '', content: '', tasks: [] },
-      { date: d, priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] },
-      { date: d, priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }
+      first,
+      { date: d, priority: '', productive: false, unproductive: false, allDay: false, time: '', duration: '', content: '', tasks: [] },
+      { date: d, priority: '', productive: false, unproductive: false, allDay: false, time: '', duration: '', content: '', tasks: [] }
     ];
   }
 
@@ -1245,10 +1325,10 @@ class TimeScheduleBuilderModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass('tsb-builder-modal');
-    const mobileMode = isMobileLayout();
+    const mobileMode = isMobileLayout(contentEl);
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014' : ''}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014 tsb-mobile-reopen-fix-v01016 tsb-mobile-bottom-sheet-v01016-root' : ''}` });
     if (mobileMode) applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
 
     rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
@@ -1465,8 +1545,9 @@ class TimeScheduleBuilderModal extends Modal {
       this.syncEntriesFromInputs();
       if (this.followTimeMode) this.applyFollowTimes();
       const prev = this.entries[this.entries.length - 1] || null;
-      const inheritedStart = this.followTimeMode && prev ? this.entryEndTime(prev) : '';
-      this.entries.push({ date: todayISO(), priority: '', productive: false, unproductive: false, time: inheritedStart, duration: '', content: '', tasks: [] });
+      const next = this.createEmptyEntryFromPrevious(prev);
+      if (!this.followTimeMode) next.time = '';
+      this.entries.push(next);
       this.mobileExpandedRowIndex = this.entries.length - 1;
       if (this.followTimeMode) this.applyFollowTimes();
       this.render();
@@ -1499,14 +1580,14 @@ class TimeScheduleBuilderModal extends Modal {
     clearEmptyBtn.onclick = () => {
       this.syncEntriesFromInputs();
       this.entries = this.entries.filter(e => normalizeTime(e.time) || String(e.duration || '').trim() || String(e.content || '').trim());
-      if (!this.entries.length) this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }];
+      if (!this.entries.length) this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, allDay: false, time: '', duration: '', content: '', tasks: [] }];
       this.mobileExpandedRowIndex = this.entries.length ? 0 : null;
       this.render();
     };
 
     const clearAllBtn = actions.createEl('button', { text: '全行クリア', cls: 'tsb-danger' });
     clearAllBtn.onclick = () => {
-      this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] }];
+      this.entries = [{ date: todayISO(), priority: '', productive: false, unproductive: false, allDay: false, time: '', duration: '', content: '', tasks: [] }];
       this.mobileExpandedRowIndex = 0;
       this.render();
     };
@@ -1534,7 +1615,32 @@ class TimeScheduleBuilderModal extends Modal {
   getSaveEntries() {
     return (this.entries || [])
       .map(e => ({ ...e, tasks: pruneEmptyTasks(e.tasks || []) }))
-      .filter(e => normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
+      .filter(e => e.allDay || normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
+  }
+
+  createEmptyEntryFromPrevious(prev = null) {
+    const normalized = prev ? normalizeEntry(prev) : null;
+    return {
+      date: normalized && normalized.date ? normalized.date : todayISO(),
+      priority: '',
+      productive: false,
+      unproductive: false,
+      allDay: false,
+      time: normalized && !normalized.allDay ? this.entryEndTime(normalized) : '',
+      duration: '',
+      content: '',
+      tasks: []
+    };
+  }
+
+  insertEntryAfter(index) {
+    this.syncEntriesFromInputs();
+    const insertAt = Math.max(0, Math.min(Number(index) + 1, this.entries.length));
+    const prev = this.entries[Math.max(0, insertAt - 1)] || null;
+    this.entries.splice(insertAt, 0, this.createEmptyEntryFromPrevious(prev));
+    this.mobileExpandedRowIndex = insertAt;
+    if (this.followTimeMode) this.applyFollowTimes(insertAt);
+    this.render();
   }
 
   getBlockOptions(syncId) {
@@ -1608,9 +1714,9 @@ class TimeScheduleBuilderModal extends Modal {
     const normalized = normalizeEntry(entry);
     const isoDate = toIsoDate(normalized.date);
     const dateLabel = isoDate ? (isoDate === todayISO() ? '今日' : (this.relativeDateMode ? relativeDateLabel(isoDate) : (isoToLineDate(isoDate) || isoDate))) : '日付なし';
-    const timeLabel = normalized.time ? normalizeTime(normalized.time) : '時刻なし';
+    const timeLabel = normalized.allDay ? '終日' : (normalized.time ? normalizeTime(normalized.time) : '時刻なし');
     const title = String(normalized.content || '予定').trim();
-    const duration = normalizeDuration(normalized.duration || '') || '時間なし';
+    const duration = normalized.allDay ? '日付のみ' : (normalizeDuration(normalized.duration || '') || '時間なし');
     const work = normalized.productive ? '生産' : (normalized.unproductive ? '非生産' : '未分類');
     const priority = ['!!!', '!!', '!'].includes(String(normalized.priority || '')) ? normalized.priority : '';
     const hasTasks = pruneEmptyTasks(normalized.tasks || []).length > 0;
@@ -1620,20 +1726,22 @@ class TimeScheduleBuilderModal extends Modal {
   renderRows() {
     this.table.empty();
     this.rowInputs = [];
-    const mobileMode = isMobileLayout();
+    const mobileMode = isMobileLayout(this.table);
     this.table.toggleClass('tsb-mobile-card-list', mobileMode);
     this.table.toggleClass('tsb-form-table', !mobileMode);
     this.table.toggleClass('tsb-desktop-grid-table', !mobileMode);
     if (!mobileMode) {
       const header = this.table.createDiv({ cls: 'tsb-form-header' });
-      ['日付', '開始', 'h', 'm', '内容', '優先', '生産', '非生産', '子', '操作'].forEach(text => header.createDiv({ text }));
+      ['日付', '開始', 'h', 'm', '内容', '優先', '生産', '非生産', '終日/子', '操作'].forEach(text => header.createDiv({ text }));
     }
     if (this.mobileExpandedRowIndex != null && !Number.isFinite(this.mobileExpandedRowIndex)) this.mobileExpandedRowIndex = 0;
     if (this.entries.length && this.mobileExpandedRowIndex != null) this.mobileExpandedRowIndex = Math.max(0, Math.min(this.mobileExpandedRowIndex, this.entries.length - 1));
     this.entries.forEach((entry, index) => {
+      entry = normalizeEntry(entry);
+      this.entries[index] = entry;
       entry.tasks = Array.isArray(entry.tasks) ? entry.tasks.map(normalizeTask) : [];
       const isExpanded = !mobileMode || index === this.mobileExpandedRowIndex;
-      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : 'tsb-form-row tsb-desktop-grid-editor-row' });
+      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card ${entry.allDay ? 'is-all-day' : ''} ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : `tsb-form-row tsb-desktop-grid-editor-row ${entry.allDay ? 'is-all-day' : ''}` });
       if (mobileMode) {
         const summary = this.getMobileRowSummary(entry);
         const summaryEl = row.createDiv({ cls: 'tsb-mobile-card-summary' });
@@ -1697,11 +1805,26 @@ class TimeScheduleBuilderModal extends Modal {
       const dateRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-date-row tsb-mobile-compact-meta' }) : editorEl;
       const timeRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-time-row tsb-mobile-time-duration-inline tsb-mobile-date-time-grid' }) : editorEl;
       const secondaryRow = mobileMode ? editorEl.createDiv({ cls: 'tsb-mobile-inline-group tsb-mobile-secondary-row tsb-mobile-status-inline' }) : editorEl;
+      const allDayNow = !!entry.allDay;
 
       const dateField = createRowField('tsb-row-date-section', '日付', dateRow);
       const date = dateField.createEl('input', { type: 'date', cls: 'tsb-form-date' });
       date.value = toIsoDate(entry.date) || todayISO();
       date.setAttribute('aria-label', '日付');
+      if (mobileMode) {
+        date.addClass('tsb-mobile-sheet-native');
+        this.createMobileSheetButton(dateField, '日付', isoToLineDate(date.value) || date.value, (btn) => {
+          this.openMobileBottomSheet('日付', (body) => {
+            const input = body.createEl('input', { type: 'date' });
+            input.value = date.value || todayISO();
+            return { input };
+          }, ({ input }) => {
+            date.value = input.value || todayISO();
+            btn.setText(isoToLineDate(date.value) || date.value);
+            onAnyRowChange();
+          });
+        });
+      }
 
       let time = null;
       let timeHour = null;
@@ -1712,6 +1835,7 @@ class TimeScheduleBuilderModal extends Modal {
       const startField = createRowField('tsb-row-start-section', '開始', mobileMode ? dateRow : editorEl);
       if (splitTimeMode) {
         const tw = startField.createDiv({ cls: 'tsb-time-select-wrap tsb-form-start' });
+        if (mobileMode) tw.addClass('tsb-mobile-sheet-native');
         const parts = timeParts(displayTime);
         timeHour = tw.createEl('select');
         timeHour.addClass('tsb-form-start-hour');
@@ -1742,6 +1866,27 @@ class TimeScheduleBuilderModal extends Modal {
         time.disabled = disabledByFollow;
         time.setAttribute('aria-label', '開始時刻');
       }
+      if (mobileMode) {
+        this.createMobileSheetButton(startField, '開始', allDayNow ? '終日' : (displayTime || '時刻なし'), (btn) => {
+          this.openMobileBottomSheet('開始時刻', (body) => {
+            const wrap = body.createDiv({ cls: 'tsb-mobile-sheet-time' });
+            const hour = wrap.createEl('select');
+            hour.createEl('option', { value: '', text: '--' });
+            for (let h = 0; h <= 30; h++) hour.createEl('option', { value: pad2(h), text: pad2(h) });
+            wrap.createSpan({ text: ':' });
+            const minute = wrap.createEl('select');
+            const current = timeParts(this.getTimeFromRow({ time, timeHour, timeMinute }) || displayTime);
+            Array.from({ length: 60 }, (_, i) => pad2(i)).forEach(value => minute.createEl('option', { value, text: value }));
+            hour.value = current.hour || '';
+            minute.value = current.minute || '00';
+            return { hour, minute };
+          }, ({ hour, minute }) => {
+            this.setTimeToRow({ time, timeHour, timeMinute }, combineTimeParts(hour.value, minute.value));
+            btn.setText(this.getTimeFromRow({ time, timeHour, timeMinute }) || '時刻なし');
+            onAnyRowChange('time');
+          });
+        }, allDayNow);
+      }
 
       const parts = durationParts(entry.duration || '');
       const durationGroup = (mobileMode ? timeRow : editorEl).createDiv({ cls: `tsb-row-duration-group tsb-row-duration-group-section ${mobileMode ? 'tsb-mobile-duration-compact' : ''}` });
@@ -1757,6 +1902,31 @@ class TimeScheduleBuilderModal extends Modal {
       minutes.inputMode = 'numeric';
       minutes.value = parts.minutes ? String(parts.minutes) : '';
       minutes.setAttribute('aria-label', '所要時間 分');
+      if (mobileMode) {
+        hourField.addClass('tsb-mobile-sheet-native');
+        minuteField.addClass('tsb-mobile-sheet-native');
+        this.createMobileSheetButton(durationGroup, '所要時間', allDayNow ? '終日' : (normalizeDuration(entry.duration || '') || '時間なし'), (btn) => {
+          this.openMobileBottomSheet('所要時間', (body) => {
+            const wrap = body.createDiv({ cls: 'tsb-mobile-sheet-duration' });
+            const h = wrap.createEl('input', { type: 'number', placeholder: 'h' });
+            h.min = '0';
+            h.inputMode = 'numeric';
+            h.value = hours.value || '';
+            const m = wrap.createEl('input', { type: 'number', placeholder: 'm' });
+            m.min = '0';
+            m.inputMode = 'numeric';
+            m.value = minutes.value || '';
+            return { h, m };
+          }, ({ h, m }) => {
+            hours.value = String(Math.max(0, intFromInput(h.value)) || '');
+            minutes.value = String(Math.max(0, intFromInput(m.value)) || '');
+            this.normalizeMinuteOverflow(hours, minutes);
+            const next = minutesToDuration((intFromInput(hours.value) * 60) + intFromInput(minutes.value));
+            btn.setText(next || '時間なし');
+            onAnyRowChange('duration');
+          });
+        }, allDayNow);
+      }
 
       const contentWrap = editorEl.createDiv({ cls: 'tsb-row-field tsb-content-and-tasks tsb-row-content-section' });
       contentWrap.createSpan({ cls: 'tsb-mobile-label', text: '予定名' });
@@ -1777,9 +1947,8 @@ class TimeScheduleBuilderModal extends Modal {
         if (value === String(entry.priority || '')) opt.selected = true;
       });
 
-      entry = normalizeEntry(entry);
       const statusGroup = (mobileMode ? secondaryRow : editorEl).createDiv({ cls: `tsb-row-status-group tsb-row-status-group-section ${mobileMode ? 'tsb-mobile-status-inline' : ''}` });
-      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 子' : '生産/非生産/子タスク' });
+      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 終日 / 子' : '生産/非生産/終日/子タスク' });
       const productiveButton = statusGroup.createEl('button', { text: mobileMode ? '生産' : '生', cls: `tsb-icon-toggle tsb-work-toggle ${entry.productive ? 'is-active' : ''}` });
       productiveButton.addClass('tsb-row-work-section');
       productiveButton.setAttribute('title', 'この行を生産時間として集計');
@@ -1793,6 +1962,13 @@ class TimeScheduleBuilderModal extends Modal {
       unproductiveButton.setAttribute('aria-label', '非生産');
       unproductiveButton.type = 'button';
       unproductiveButton.dataset.active = entry.unproductive ? '1' : '0';
+
+      const allDayButton = statusGroup.createEl('button', { text: '終日', cls: `tsb-icon-toggle tsb-all-day-toggle ${entry.allDay ? 'is-active' : ''}` });
+      allDayButton.addClass('tsb-row-all-day-section');
+      allDayButton.setAttribute('title', '終日予定。時間と所要時間を表示しません');
+      allDayButton.setAttribute('aria-label', '終日');
+      allDayButton.type = 'button';
+      allDayButton.dataset.active = entry.allDay ? '1' : '0';
 
       const taskToggle = statusGroup.createEl('button', { text: '子▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
       taskToggle.addClass('tsb-row-task-section');
@@ -1970,6 +2146,8 @@ class TimeScheduleBuilderModal extends Modal {
         productiveButton.removeClass('is-active');
         unproductiveButton.dataset.active = '0';
         unproductiveButton.removeClass('is-active');
+        allDayButton.dataset.active = '0';
+        allDayButton.removeClass('is-active');
         this.entries[index].tasks = [];
         renderTaskEditor();
         this.syncEntriesFromInputs();
@@ -1982,7 +2160,7 @@ class TimeScheduleBuilderModal extends Modal {
       del.onclick = () => {
         this.syncEntriesFromInputs();
         this.entries.splice(index, 1);
-        if (!this.entries.length) this.entries.push({ date: todayISO(), priority: '', productive: false, unproductive: false, time: '', duration: '', content: '', tasks: [] });
+        if (!this.entries.length) this.entries.push({ date: todayISO(), priority: '', productive: false, unproductive: false, allDay: false, time: '', duration: '', content: '', tasks: [] });
         this.mobileExpandedRowIndex = Math.min(index, this.entries.length - 1);
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
@@ -2018,6 +2196,14 @@ class TimeScheduleBuilderModal extends Modal {
           productiveButton.removeClass('is-active');
         }
         onAnyRowChange();
+      };
+
+      allDayButton.onclick = () => {
+        this.syncEntriesFromInputs();
+        const next = allDayButton.dataset.active !== '1';
+        this.entries[index].allDay = next;
+        this.mobileExpandedRowIndex = index;
+        this.render();
       };
 
       const normalizeHoursInput = () => {
@@ -2061,7 +2247,18 @@ class TimeScheduleBuilderModal extends Modal {
         control.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
       });
 
-      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, unproductiveButton, content, entryIndex: index });
+      if (mobileMode) {
+        const after = row.createDiv({ cls: 'tsb-mobile-after-card-actions' });
+        const afterAdd = after.createEl('button', { text: '予定追加', cls: 'tsb-mobile-after-card-add tsb-mobile-row-add-button' });
+        afterAdd.type = 'button';
+        afterAdd.onclick = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.insertEntryAfter(index);
+        };
+      }
+
+      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, unproductiveButton, allDayButton, content, entryIndex: index });
     });
   }
 
@@ -2129,6 +2326,10 @@ class TimeScheduleBuilderModal extends Modal {
         row.unproductiveButton.dataset.active = normalized.unproductive ? '1' : '0';
         row.unproductiveButton.toggleClass('is-active', !!normalized.unproductive);
       }
+      if (row.allDayButton) {
+        row.allDayButton.dataset.active = normalized.allDay ? '1' : '0';
+        row.allDayButton.toggleClass('is-active', !!normalized.allDay);
+      }
       row.content.value = entry.content || '';
     });
   }
@@ -2152,13 +2353,15 @@ class TimeScheduleBuilderModal extends Modal {
       const minutes = intFromInput(row.minutes ? row.minutes.value : '');
       const timeValue = this.getTimeFromRow(row);
       const current = existing[index] || {};
+      const allDay = !!(row.allDayButton && row.allDayButton.dataset.active === '1');
       return {
         date: row.date.value || todayISO(),
         priority: ['!!!', '!!', '!'].includes(row.priority ? row.priority.value : '') ? row.priority.value : '',
         productive: !!(row.productiveButton && row.productiveButton.dataset.active === '1'),
         unproductive: !!(row.unproductiveButton && row.unproductiveButton.dataset.active === '1') && !(row.productiveButton && row.productiveButton.dataset.active === '1'),
-        time: normalizeTime(timeValue),
-        duration: minutesToDuration((hours * 60) + minutes),
+        allDay,
+        time: allDay && current.time && !timeValue ? normalizeTime(current.time) : normalizeTime(timeValue),
+        duration: allDay && current.duration && !hours && !minutes ? normalizeDuration(current.duration) : minutesToDuration((hours * 60) + minutes),
         content: row.content.value || '',
         tasks: preserveTasks ? (Array.isArray(current.tasks) ? current.tasks : []) : (current.tasks || [])
       };

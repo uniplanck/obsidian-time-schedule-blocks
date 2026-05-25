@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.16
+
+- Added mobile bottom sheet controls for date, start time, and duration.
+- Added all-day entries with date-only rendering and excluded all-day rows from work totals.
+- Tightened mobile editor density, added per-card 予定追加, and reinforced mobile reopen width classes.
+
 ## 0.10.15
 
 - Added iPhone 表示幅 controls inside mobile 詳細設定 for rendered Time Schedule Blocks.
