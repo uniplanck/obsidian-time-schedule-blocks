@@ -129,6 +129,16 @@
   color: var(--tsb-date-text);
 }
 
+.tsb-schedule.tsb-fixed-offset-width-v01017 .tsb-date-badge {
+  width: var(--tsb-date-badge-width, 38px);
+  min-width: 38px;
+  max-width: 72px;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tsb-time-badge {
   min-width: 52px;
   background: var(--tsb-time-bg);
