@@ -737,6 +737,21 @@ function isInteractiveTarget(event) {
   return !!(event && event.target && event.target.closest && event.target.closest('button,input,select,textarea,a'));
 }
 
+function normalizeDateBadgeWidths(container) {
+  if (!container || !container.querySelectorAll) return;
+  container.addClass('tsb-fixed-offset-width-v01017');
+  const apply = () => {
+    const badges = Array.from(container.querySelectorAll('.tsb-date-badge'));
+    if (!badges.length) return;
+    container.style.removeProperty('--tsb-date-badge-width');
+    badges.forEach(badge => badge.style.removeProperty('width'));
+    const maxWidth = badges.reduce((max, badge) => Math.max(max, Math.ceil(badge.scrollWidth || badge.offsetWidth || 0)), 34);
+    container.style.setProperty('--tsb-date-badge-width', `${Math.min(maxWidth, 72)}px`);
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+  else setTimeout(apply, 0);
+}
+
 function renderSchedule(container, entries, settings, presetOverride, options = {}) {
   container.empty();
   container.addClass('tsb-schedule');
@@ -900,6 +915,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
       renderTaskRows(allTasks, 1, [], tasksEl);
     }
   });
+  normalizeDateBadgeWidths(container);
 }
 
 function parseDiffBlock(source) {
@@ -1172,7 +1188,13 @@ class TimeScheduleBuilderModal extends Modal {
     this.previewPreset = parsed && parsed.preset ? parsed.preset : (plugin.settings.preset || 'softBlue');
     this.simpleTimeMode = !!plugin.settings.simpleTimeMode;
     this.followTimeMode = !!plugin.settings.followTimeMode;
-    this.taskDisplayMode = 'open';
+    this.taskFilterIncomplete = true;
+    this.taskFilterCompleted = false;
+    this.isComposingText = false;
+    this.autosaveTimer = null;
+    this.autosaveInFlight = false;
+    this.autosaveQueued = false;
+    this.pendingFocus = null;
     this.previewCollapsed = isMobileLayout();
     this.mobileDetailOpen = false;
     this.mobileExpandedRowIndex = 0;
@@ -1319,6 +1341,110 @@ class TimeScheduleBuilderModal extends Modal {
     this.modalEl.addClass('tsb-wide-modal');
     this.modalEl.addClass('tsb-builder-modal-shell');
     this.render();
+  }
+
+  getCompletionFilter() {
+    const showIncomplete = this.taskFilterIncomplete !== false;
+    const showCompleted = !!this.taskFilterCompleted;
+    if (!showIncomplete && !showCompleted) return { showIncomplete: true, showCompleted: true };
+    return { showIncomplete, showCompleted };
+  }
+
+  toggleCompletionFilter(kind) {
+    this.syncEntriesFromInputs();
+    if (kind === 'completed') this.taskFilterCompleted = !this.taskFilterCompleted;
+    else this.taskFilterIncomplete = !this.taskFilterIncomplete;
+    if (!this.taskFilterIncomplete && !this.taskFilterCompleted) {
+      this.taskFilterIncomplete = true;
+      this.taskFilterCompleted = true;
+    }
+    this.render();
+  }
+
+  shouldShowTaskByCompletion(task) {
+    const filter = this.getCompletionFilter();
+    return task && task.done ? filter.showCompleted : filter.showIncomplete;
+  }
+
+  isComposingEvent(event) {
+    return !!(this.isComposingText || (event && (event.isComposing || event.keyCode === 229)));
+  }
+
+  trackComposition(control) {
+    if (!control || !control.addEventListener) return;
+    control.addEventListener('compositionstart', () => { this.isComposingText = true; });
+    control.addEventListener('compositionend', () => { this.isComposingText = false; });
+  }
+
+  scheduleAutosave(delay = 300) {
+    if (this.isComposingText || !this.editor || !this.currentBlock || this.mode !== 'edit') return;
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = setTimeout(() => this.autosaveSchedule(), delay);
+  }
+
+  async autosaveSchedule() {
+    // tsb-autosave-blur-v01017
+    if (!this.editor || !this.currentBlock || this.mode !== 'edit') return;
+    if (this.autosaveInFlight) {
+      this.autosaveQueued = true;
+      return;
+    }
+    this.syncEntriesFromInputs();
+    if (this.followTimeMode) this.applyFollowTimes();
+    if (!this.syncId) this.syncId = generateSyncId();
+    const sourceEntries = this.getSaveEntries();
+    if (!sourceEntries.length) return;
+    const blockOptions = this.getBlockOptions(this.syncId);
+    const source = entriesToSource(sourceEntries, blockOptions);
+    if (source === this.currentBlock.source) return;
+    const markdown = buildCodeBlock(sourceEntries, blockOptions);
+    this.autosaveInFlight = true;
+    try {
+      const savedBlock = replaceBlock(this.editor, this.currentBlock, markdown);
+      this.currentBlock = savedBlock;
+      this.mode = 'edit';
+      this.allBlocks = this.editor ? findAllTimeScheduleBlocks(this.editor) : [];
+      if (this.syncIdInput) this.syncIdInput.value = this.syncId;
+    } finally {
+      this.autosaveInFlight = false;
+      if (this.autosaveQueued) {
+        this.autosaveQueued = false;
+        this.scheduleAutosave(300);
+      }
+    }
+  }
+
+  deferFocus(fn) {
+    const run = () => fn();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    setTimeout(run, 30);
+    setTimeout(run, 60);
+  }
+
+  focusScheduleContent(index) {
+    const input = this.contentEl.querySelector(`input[data-tsb-entry-index="${index}"].tsb-schedule-main-input`);
+    if (!input) return false;
+    input.focus();
+    return true;
+  }
+
+  focusTaskPath(entryIndex, path) {
+    const key = (path || []).join('.');
+    const input = this.contentEl.querySelector(`input[data-tsb-entry-index="${entryIndex}"][data-tsb-task-path="${key}"]`);
+    if (!input) return false;
+    input.focus();
+    return true;
+  }
+
+  applyPendingFocus() {
+    // tsb-focus-new-item-v01017
+    const pending = this.pendingFocus;
+    if (!pending) return;
+    this.pendingFocus = null;
+    this.deferFocus(() => {
+      if (pending.type === 'task') return this.focusTaskPath(pending.entryIndex, pending.path);
+      return this.focusScheduleContent(pending.index);
+    });
   }
 
   render() {
@@ -1520,20 +1646,17 @@ class TimeScheduleBuilderModal extends Modal {
       this.updatePreview();
     };
 
-    const taskModeWrap = toolbar.createDiv({ cls: 'tsb-task-mode-switch' });
-    const openTaskBtn = taskModeWrap.createEl('button', { text: '未完了表示', cls: `tsb-mini-button ${this.taskDisplayMode !== 'done' ? 'is-active' : ''}` });
+    const completionFilter = this.getCompletionFilter();
+    const taskModeWrap = toolbar.createDiv({ cls: 'tsb-task-mode-switch tsb-completion-filter-v01017' });
+    const openTaskBtn = taskModeWrap.createEl('button', { text: '未完了表示', cls: `tsb-mini-button ${completionFilter.showIncomplete ? 'is-active' : ''}` });
     openTaskBtn.type = 'button';
     openTaskBtn.onclick = () => {
-      this.syncEntriesFromInputs();
-      this.taskDisplayMode = 'open';
-      this.render();
+      this.toggleCompletionFilter('incomplete');
     };
-    const doneTaskBtn = taskModeWrap.createEl('button', { text: '完了表示', cls: `tsb-mini-button ${this.taskDisplayMode === 'done' ? 'is-active' : ''}` });
+    const doneTaskBtn = taskModeWrap.createEl('button', { text: '完了表示', cls: `tsb-mini-button ${completionFilter.showCompleted ? 'is-active' : ''}` });
     doneTaskBtn.type = 'button';
     doneTaskBtn.onclick = () => {
-      this.syncEntriesFromInputs();
-      this.taskDisplayMode = 'done';
-      this.render();
+      this.toggleCompletionFilter('completed');
     };
 
     const help = rootEl.createDiv({ cls: 'tsb-builder-help' });
@@ -1549,7 +1672,9 @@ class TimeScheduleBuilderModal extends Modal {
       if (!this.followTimeMode) next.time = '';
       this.entries.push(next);
       this.mobileExpandedRowIndex = this.entries.length - 1;
+      this.pendingFocus = { type: 'entry', index: this.entries.length - 1 };
       if (this.followTimeMode) this.applyFollowTimes();
+      this.scheduleAutosave();
       this.render();
     };
 
@@ -1639,7 +1764,9 @@ class TimeScheduleBuilderModal extends Modal {
     const prev = this.entries[Math.max(0, insertAt - 1)] || null;
     this.entries.splice(insertAt, 0, this.createEmptyEntryFromPrevious(prev));
     this.mobileExpandedRowIndex = insertAt;
+    this.pendingFocus = { type: 'entry', index: insertAt };
     if (this.followTimeMode) this.applyFollowTimes(insertAt);
+    this.scheduleAutosave();
     this.render();
   }
 
@@ -1931,6 +2058,8 @@ class TimeScheduleBuilderModal extends Modal {
       const contentWrap = editorEl.createDiv({ cls: 'tsb-row-field tsb-content-and-tasks tsb-row-content-section' });
       contentWrap.createSpan({ cls: 'tsb-mobile-label', text: '予定名' });
       const content = contentWrap.createEl('input', { type: 'text', placeholder: 'シャワー→予定作成' });
+      content.addClass('tsb-schedule-main-input');
+      content.dataset.tsbEntryIndex = String(index);
       content.value = entry.content || '';
 
       const priorityField = createRowField('tsb-row-priority-section', '優先度', mobileMode ? timeRow : editorEl);
@@ -1970,12 +2099,13 @@ class TimeScheduleBuilderModal extends Modal {
       allDayButton.type = 'button';
       allDayButton.dataset.active = entry.allDay ? '1' : '0';
 
-      const taskToggle = statusGroup.createEl('button', { text: '子▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
+      const openTaskPanelForFocus = !!(this.pendingFocus && this.pendingFocus.type === 'task' && this.pendingFocus.entryIndex === index);
+      const taskToggle = statusGroup.createEl('button', { text: openTaskPanelForFocus ? '子▴' : '子▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
       taskToggle.addClass('tsb-row-task-section');
       taskToggle.type = 'button';
       taskToggle.setAttribute('title', '子タスク編集を開閉');
 
-      const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: 'tsb-task-panel is-collapsed' });
+      const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: `tsb-task-panel ${openTaskPanelForFocus ? '' : 'is-collapsed'}` });
       const taskTools = taskPanel.createDiv({ cls: 'tsb-task-panel-tools' });
       taskTools.createSpan({ cls: 'tsb-task-panel-label', text: '子タスク設定' });
       const behaviorSelect = taskTools.createEl('select');
@@ -2002,23 +2132,26 @@ class TimeScheduleBuilderModal extends Modal {
       const taskList = taskPanel.createDiv({ cls: 'tsb-task-editor-list' });
       const renderTaskEditor = () => {
         taskList.empty();
-        taskPanel.toggleClass('is-completed-mode', this.taskDisplayMode === 'done');
+        const filter = this.getCompletionFilter();
+        taskPanel.toggleClass('is-completed-mode', filter.showCompleted && !filter.showIncomplete);
         const tasks = sortTasksInPlace(this.entries[index].tasks || []);
         this.entries[index].tasks = tasks;
         const hasShownTasks = (taskArray) => (taskArray || []).some(task => {
           if (!task) return false;
-          if (!!task.done === (this.taskDisplayMode === 'done')) return true;
+          if (this.shouldShowTaskByCompletion(task)) return true;
           return hasShownTasks(task.children || []);
         });
         if (!tasks.length || !hasShownTasks(tasks)) {
-          taskList.createDiv({ cls: 'tsb-task-empty', text: this.taskDisplayMode === 'done' ? '完了タスクなし' : '未完了タスクなし' });
+          const emptyLabel = filter.showIncomplete && filter.showCompleted ? 'タスクなし' : (filter.showCompleted ? '完了タスクなし' : '未完了タスクなし');
+          taskList.createDiv({ cls: 'tsb-task-empty', text: emptyLabel });
         }
-        const renderTaskLevel = (taskArray, level) => {
+        const renderTaskLevel = (taskArray, level, parentPath = []) => {
           taskArray.forEach((task, taskIndex) => {
             task.children = Array.isArray(task.children) ? task.children.map(child => normalizeTask(child, level + 1)) : [];
-            const showTask = !!task.done === (this.taskDisplayMode === 'done');
+            const taskPath = [...parentPath, taskIndex];
+            const showTask = this.shouldShowTaskByCompletion(task);
             if (!showTask) {
-              if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1);
+              if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1, taskPath);
               return;
             }
             const taskRow = taskList.createDiv({ cls: 'tsb-task-editor-row' });
@@ -2028,15 +2161,39 @@ class TimeScheduleBuilderModal extends Modal {
             done.onchange = () => {
               task.done = !!done.checked;
               sortTasksInPlace(taskArray);
-              if (!task.done && this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
               renderTaskEditor();
               this.updatePreview();
             };
             const taskInput = taskRow.createEl('input', { type: 'text', placeholder: level === 1 ? '子タスク' : `子タスク Lv${level}` });
+            taskInput.dataset.tsbEntryIndex = String(index);
+            taskInput.dataset.tsbTaskPath = taskPath.join('.');
             taskInput.value = task.text || '';
             const updateTaskText = () => { task.text = taskInput.value || ''; this.updatePreview(); };
+            this.trackComposition(taskInput);
             taskInput.addEventListener('input', updateTaskText);
             taskInput.addEventListener('change', updateTaskText);
+            taskInput.addEventListener('keydown', (event) => {
+              if (event.key !== 'Enter' || this.isComposingEvent(event)) return;
+              event.preventDefault();
+              task.text = taskInput.value || '';
+              const inheritedBehavior = normalizeTaskBehavior(task.behavior || behaviorSelect.value);
+              const newTask = { text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] };
+              let focusPath = null;
+              if (event.shiftKey) {
+                if (level >= 3) return;
+                task.children = task.children || [];
+                task.children.push(newTask);
+                focusPath = [...taskPath, task.children.length - 1];
+              } else {
+                taskArray.splice(taskIndex + 1, 0, newTask);
+                focusPath = [...parentPath, taskIndex + 1];
+              }
+              this.taskFilterIncomplete = true;
+              renderTaskEditor();
+              this.updatePreview();
+              this.scheduleAutosave();
+              this.deferFocus(() => this.focusTaskPath(index, focusPath));
+            });
             const controls = taskRow.createDiv({ cls: 'tsb-task-editor-controls' });
             if (level < 3) {
               const addChild = controls.createEl('button', { text: '+子', cls: 'tsb-mini-button' });
@@ -2045,12 +2202,12 @@ class TimeScheduleBuilderModal extends Modal {
                 task.children = task.children || [];
                 const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
                 task.children.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
-                if (this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
+                const focusPath = [...taskPath, task.children.length - 1];
+                this.taskFilterIncomplete = true;
                 renderTaskEditor();
                 this.updatePreview();
-                const inputs = taskList.querySelectorAll('input[type="text"]');
-                const lastInput = inputs[inputs.length - 1];
-                if (lastInput) lastInput.focus();
+                this.scheduleAutosave();
+                this.deferFocus(() => this.focusTaskPath(index, focusPath));
               };
             }
             const up = controls.createEl('button', { text: '↑', cls: 'tsb-mini-button tsb-sort-button' });
@@ -2074,7 +2231,7 @@ class TimeScheduleBuilderModal extends Modal {
             const del = controls.createEl('button', { text: '×', cls: 'tsb-mini-button tsb-danger' });
             del.type = 'button';
             del.onclick = () => { taskArray.splice(taskIndex, 1); renderTaskEditor(); this.updatePreview(); };
-            if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1);
+            if (task.children.length && level < 3) renderTaskLevel(task.children, level + 1, taskPath);
           });
         };
         renderTaskLevel(tasks, 1);
@@ -2088,9 +2245,10 @@ class TimeScheduleBuilderModal extends Modal {
         if (!collapsed && !(this.entries[index].tasks || []).length) {
           const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
           this.entries[index].tasks = [{ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
+          this.taskFilterIncomplete = true;
           renderTaskEditor();
-          const firstInput = taskList.querySelector('input[type="text"]');
-          if (firstInput) firstInput.focus();
+          this.updatePreview();
+          this.deferFocus(() => this.focusTaskPath(index, [0]));
         }
       };
 
@@ -2101,13 +2259,35 @@ class TimeScheduleBuilderModal extends Modal {
         this.entries[index].tasks = this.entries[index].tasks || [];
         const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
         this.entries[index].tasks.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
-        if (this.taskDisplayMode === 'done') this.taskDisplayMode = 'open';
+        const focusPath = [this.entries[index].tasks.length - 1];
+        this.taskFilterIncomplete = true;
         renderTaskEditor();
         this.updatePreview();
-        const inputs = taskList.querySelectorAll('input[type="text"]');
-        const lastInput = inputs[inputs.length - 1];
-        if (lastInput) lastInput.focus();
+        this.scheduleAutosave();
+        this.deferFocus(() => this.focusTaskPath(index, focusPath));
       };
+
+      content.addEventListener('keydown', (event) => {
+        // tsb-enter-create-v01017
+        if (event.key !== 'Enter' || this.isComposingEvent(event)) return;
+        event.preventDefault();
+        this.syncEntriesFromInputs();
+        if (event.shiftKey) {
+          this.entries[index].tasks = this.entries[index].tasks || [];
+          const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
+          this.entries[index].tasks.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+          const focusPath = [this.entries[index].tasks.length - 1];
+          this.taskFilterIncomplete = true;
+          taskPanel.removeClass('is-collapsed');
+          taskToggle.setText('子▴');
+          renderTaskEditor();
+          this.updatePreview();
+          this.scheduleAutosave();
+          this.deferFocus(() => this.focusTaskPath(index, focusPath));
+          return;
+        }
+        this.insertEntryAfter(index);
+      });
 
       const ops = editorEl.createDiv({ cls: `tsb-row-ops tsb-mobile-actions tsb-mobile-operation-inline tsb-row-ops-section` });
       ops.createSpan({ cls: 'tsb-mobile-label', text: '操作' });
@@ -2246,6 +2426,15 @@ class TimeScheduleBuilderModal extends Modal {
         control.addEventListener('click', event => event.stopPropagation());
         control.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
       });
+      row.querySelectorAll('input,select,textarea').forEach(control => {
+        this.trackComposition(control);
+        const queueAutosave = (event) => {
+          if (this.isComposingEvent(event)) return;
+          this.scheduleAutosave();
+        };
+        control.addEventListener('change', queueAutosave);
+        control.addEventListener('blur', queueAutosave);
+      });
 
       if (mobileMode) {
         const after = row.createDiv({ cls: 'tsb-mobile-after-card-actions' });
@@ -2260,6 +2449,7 @@ class TimeScheduleBuilderModal extends Modal {
 
       this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, unproductiveButton, allDayButton, content, entryIndex: index });
     });
+    this.applyPendingFocus();
   }
 
   entryEndTime(entry) {

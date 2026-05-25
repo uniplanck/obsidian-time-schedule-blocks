@@ -2,6 +2,12 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.17
+
+- Made 未完了表示 / 完了表示 independent with a safe non-empty fallback.
+- Added blur/change autosave for edited schedule and task fields, with IME-safe Enter handling.
+- Added Enter/Shift+Enter creation focus and stable 今日/+1/+10 badge widths.
+
 ## v0.10.16
 
 - Added mobile bottom sheet controls for date, start time, and duration.
