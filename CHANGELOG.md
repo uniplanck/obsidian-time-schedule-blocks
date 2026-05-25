@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.18
+
+- Added task/subtask priority markers (`!`, `!!`, `!!!`) with compact editor controls.
+- Added task display sort modes: manual, created, kana, and priority.
+- Kept manual task order intact while non-manual sort modes only change display order.
+
 ## 0.10.17
 
 - Made 未完了表示 / 完了表示 independent with a safe non-empty fallback.
