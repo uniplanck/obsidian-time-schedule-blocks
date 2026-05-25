@@ -380,21 +380,54 @@ function normalizeTaskBehavior(value) {
   return 'move';
 }
 
-function sortTasksForDisplay(tasks, includeHiddenDone = false) {
+function normalizeTaskPriority(value) {
+  const v = String(value || '').trim();
+  return ['!!!', '!!', '!'].includes(v) ? v : '';
+}
+
+function normalizeTaskSortMode(value) {
+  const v = String(value || '').trim();
+  return ['manual', 'createdAsc', 'createdDesc', 'kanaAsc', 'kanaDesc', 'priorityAsc', 'priorityDesc'].includes(v) ? v : 'manual';
+}
+
+function taskPriorityRank(task) {
+  return normalizeTaskPriority(task && task.priority).length;
+}
+
+function sortTaskGroupForDisplay(group, sortMode) {
+  const mode = normalizeTaskSortMode(sortMode);
+  if (mode === 'manual' || mode === 'createdAsc') return group;
+  if (mode === 'createdDesc') return group.slice().reverse();
+  return group.map((task, index) => ({ task, index })).sort((a, b) => {
+    let result = 0;
+    if (mode === 'kanaAsc' || mode === 'kanaDesc') {
+      result = String(a.task && a.task.text || '').localeCompare(String(b.task && b.task.text || ''), 'ja', { numeric: true, sensitivity: 'base' });
+      if (mode === 'kanaDesc') result *= -1;
+    } else if (mode === 'priorityAsc' || mode === 'priorityDesc') {
+      result = taskPriorityRank(a.task) - taskPriorityRank(b.task);
+      if (mode === 'priorityDesc') result *= -1;
+    }
+    return result || (a.index - b.index);
+  }).map(item => item.task);
+}
+
+function sortTasksForDisplay(tasks, includeHiddenDone = false, sortMode = 'manual') {
   const list = Array.isArray(tasks) ? tasks.slice() : [];
   const visible = includeHiddenDone ? list : list.filter(t => !(t && t.done && normalizeTaskBehavior(t.behavior) === 'hidden'));
+  const mode = normalizeTaskSortMode(sortMode);
   return [
-    ...visible.filter(t => t && (t.pinned || t.behavior === 'fixed')),
-    ...visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && !t.done),
-    ...visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && t.done)
+    ...sortTaskGroupForDisplay(visible.filter(t => t && (t.pinned || t.behavior === 'fixed')), mode),
+    ...sortTaskGroupForDisplay(visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && !t.done), mode),
+    ...sortTaskGroupForDisplay(visible.filter(t => t && !(t.pinned || t.behavior === 'fixed') && t.done), mode)
   ];
 }
 
 function sortTasksInPlace(tasks) {
   if (!Array.isArray(tasks)) return [];
-  const sorted = sortTasksForDisplay(tasks.map(task => normalizeTask(task)), true);
-  sorted.forEach(task => sortTasksInPlace(task.children));
-  tasks.splice(0, tasks.length, ...sorted);
+  for (let i = 0; i < tasks.length; i++) {
+    tasks[i] = normalizeTask(tasks[i]);
+    sortTasksInPlace(tasks[i].children);
+  }
   return tasks;
 }
 
@@ -419,6 +452,7 @@ function normalizeTask(task, level = 1) {
   return {
     text: escapeTaskText(task && task.text ? task.text : ''),
     done: !!(task && task.done),
+    priority: normalizeTaskPriority(task && task.priority),
     pinned,
     behavior: pinned ? 'fixed' : normalizeTaskBehavior(task && task.behavior),
     children: level < 3 && task && Array.isArray(task.children) ? task.children.map(child => normalizeTask(child, level + 1)) : []
@@ -431,7 +465,7 @@ function cloneEntries(entries) {
 
 function pruneEmptyTasks(tasks, level = 1) {
   if (!Array.isArray(tasks)) return [];
-  return sortTasksForDisplay(tasks.map(task => normalizeTask(task, level)), true)
+  return tasks.map(task => normalizeTask(task, level))
     .map(task => ({ ...task, children: pruneEmptyTasks(task.children, level + 1) }))
     .filter(task => task.text);
 }
@@ -519,7 +553,7 @@ function parseScheduleLine(line) {
 }
 
 function parseBlock(source) {
-  const meta = { showHeader: false, title: '', preset: '', syncId: '', planned: false, relativeDate: false };
+  const meta = { showHeader: false, title: '', preset: '', syncId: '', planned: false, relativeDate: false, taskSort: 'manual' };
   const entries = [];
   let currentEntry = null;
   const taskStack = [];
@@ -558,15 +592,21 @@ function parseBlock(source) {
       meta.relativeDate = /^(on|true|1|yes)$/i.test(relativeDateMatch[1]);
       return;
     }
+    const taskSortMatch = trimmed.match(/^@taskSort\s*[:=]\s*([a-zA-Z]+)$/i);
+    if (taskSortMatch) {
+      meta.taskSort = normalizeTaskSortMode(taskSortMatch[1]);
+      return;
+    }
 
-    const taskMatch = rawLine.match(/^(\s+)-\s*\[( |x|X)\]\s*(?:(@fixed|@hide|@hidden|@hideDone)\s+)?(.+)$/);
+    const taskMatch = rawLine.match(/^(\s+)-\s*\[( |x|X)\]\s*(?:(@fixed|@hide|@hidden|@hideDone)\s+)?(?:(!!!|!!|!)\s+)?(.+)$/);
     if (taskMatch && currentEntry) {
       const indent = String(taskMatch[1] || '').length;
       const level = Math.max(1, Math.min(3, Math.floor(indent / 2)));
       const tag = String(taskMatch[3] || '').toLowerCase();
       const task = normalizeTask({
-        text: escapeTaskText(taskMatch[4]),
+        text: escapeTaskText(taskMatch[5]),
         done: /x/i.test(taskMatch[2]),
+        priority: taskMatch[4],
         pinned: tag === '@fixed',
         behavior: tag === '@fixed' ? 'fixed' : (tag ? 'hidden' : 'move')
       }, level);
@@ -606,8 +646,9 @@ function taskToLines(task, level = 1) {
   if (!t.text) return '';
   const box = t.done ? 'x' : ' ';
   const tag = t.pinned || t.behavior === 'fixed' ? '@fixed ' : (t.behavior === 'hidden' ? '@hide ' : '');
+  const priority = t.priority ? `${t.priority} ` : '';
   const indent = '  '.repeat(Math.max(1, Math.min(3, level)));
-  const lines = [`${indent}- [${box}] ${tag}${t.text}`];
+  const lines = [`${indent}- [${box}] ${tag}${priority}${t.text}`];
   (t.children || []).map(child => taskToLines(child, level + 1)).filter(Boolean).forEach(line => lines.push(line));
   return lines.join('\n');
 }
@@ -645,6 +686,8 @@ function entriesToSource(entries, blockOptions = {}) {
   if (preset) lines.push(`@preset=${preset}`);
   if (blockOptions.planned) lines.push('@planned=true');
   if (blockOptions.relativeDate) lines.push('@relativeDate=true');
+  const taskSort = normalizeTaskSortMode(blockOptions.taskSort);
+  if (taskSort !== 'manual') lines.push(`@taskSort=${taskSort}`);
   const body = entries.map(entryToLine).filter(Boolean);
   return [...lines, ...body].join('\n');
 }
@@ -844,7 +887,8 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
       timeWrap.createSpan({ cls: 'tsb-time-badge', text: displayTimeRange(entry) });
     }
     const allTasks = entry.tasks || [];
-    const visibleTasks = sortTasksForDisplay(allTasks).filter(task => task.text);
+    const taskSortMode = normalizeTaskSortMode(options.taskSort);
+    const visibleTasks = sortTasksForDisplay(allTasks, false, taskSortMode).filter(task => task.text);
     row.createSpan({ cls: `tsb-task-marker ${visibleTasks.length ? 'has-tasks' : 'no-tasks'}`, text: visibleTasks.length ? '●' : '○' });
     row.createSpan({ cls: 'tsb-content', text: String(entry.content || '予定').trim() });
     const meta = row.createDiv({ cls: 'tsb-right-meta' });
@@ -876,7 +920,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
         toggleTasks();
       };
       const renderTaskRows = (taskList, level, parentPath, parentEl) => {
-        sortTasksForDisplay(taskList).filter(task => task.text).forEach((task) => {
+        sortTasksForDisplay(taskList, false, taskSortMode).filter(task => task.text).forEach((task) => {
           const originalIndex = taskList.indexOf(task);
           const taskPath = [...parentPath, originalIndex];
           const hasChildren = (task.children || []).some(child => child && child.text && !(child.done && normalizeTaskBehavior(child.behavior) === 'hidden'));
@@ -895,6 +939,8 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
               options.onTaskToggle(entryIndex, taskPath, !!cb.checked);
             }
           };
+          const taskPriority = normalizeTaskPriority(task.priority);
+          if (taskPriority) taskRow.createSpan({ cls: `tsb-task-priority-badge tsb-task-priority-${taskPriority.length}`, text: taskPriority });
           taskRow.createSpan({ cls: 'tsb-task-text', text: task.text });
           if (task.pinned) taskRow.createSpan({ cls: 'tsb-task-tag', text: '固定' });
           if (task.behavior === 'hidden') taskRow.createSpan({ cls: 'tsb-task-tag', text: '非表示' });
@@ -1185,6 +1231,7 @@ class TimeScheduleBuilderModal extends Modal {
     this.syncId = parsed ? cleanMetaValue(parsed.syncId) : '';
     this.plannedMode = parsed ? !!parsed.planned : false;
     this.relativeDateMode = parsed ? !!parsed.relativeDate : false;
+    this.taskSortMode = parsed ? normalizeTaskSortMode(parsed.taskSort) : 'manual';
     this.previewPreset = parsed && parsed.preset ? parsed.preset : (plugin.settings.preset || 'softBlue');
     this.simpleTimeMode = !!plugin.settings.simpleTimeMode;
     this.followTimeMode = !!plugin.settings.followTimeMode;
@@ -1528,6 +1575,7 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncId = cleanMetaValue(parsed.syncId);
         this.plannedMode = !!parsed.planned;
         this.relativeDateMode = !!parsed.relativeDate;
+        this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
       } else {
         this.entries = this.defaultEntries();
@@ -1536,6 +1584,7 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncId = '';
         this.plannedMode = false;
         this.relativeDateMode = false;
+        this.taskSortMode = 'manual';
         this.previewPreset = this.plugin.settings.preset || 'softBlue';
       }
       this.render();
@@ -1558,6 +1607,7 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncId = cleanMetaValue(parsed.syncId);
         this.plannedMode = !!parsed.planned;
         this.relativeDateMode = !!parsed.relativeDate;
+        this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
         this.render();
       };
@@ -1657,6 +1707,29 @@ class TimeScheduleBuilderModal extends Modal {
     doneTaskBtn.type = 'button';
     doneTaskBtn.onclick = () => {
       this.toggleCompletionFilter('completed');
+    };
+    const taskSortWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-task-sort-v01018' });
+    taskSortWrap.createEl('label', { text: 'タスク順' });
+    const taskSortSelect = taskSortWrap.createEl('select');
+    taskSortSelect.setAttribute('aria-label', 'タスク表示順');
+    [
+      ['manual', '手動'],
+      ['createdAsc', '作成↑'],
+      ['createdDesc', '作成↓'],
+      ['kanaAsc', 'かな↑'],
+      ['kanaDesc', 'かな↓'],
+      ['priorityAsc', '優先↑'],
+      ['priorityDesc', '優先↓']
+    ].forEach(([value, label]) => {
+      const opt = taskSortSelect.createEl('option', { value, text: label });
+      if (normalizeTaskSortMode(this.taskSortMode) === value) opt.selected = true;
+    });
+    taskSortSelect.onchange = () => {
+      this.syncEntriesFromInputs();
+      this.taskSortMode = normalizeTaskSortMode(taskSortSelect.value);
+      this.updatePreview();
+      this.renderRows();
+      this.scheduleAutosave();
     };
 
     const help = rootEl.createDiv({ cls: 'tsb-builder-help' });
@@ -1777,7 +1850,8 @@ class TimeScheduleBuilderModal extends Modal {
       preset: this.previewPreset,
       syncId,
       planned: this.plannedMode,
-      relativeDate: this.relativeDateMode
+      relativeDate: this.relativeDateMode,
+      taskSort: this.taskSortMode
     };
   }
 
@@ -1829,6 +1903,7 @@ class TimeScheduleBuilderModal extends Modal {
     this.previewPreset = snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : (this.plugin.settings.preset || 'softBlue');
     this.plannedMode = !!(snapshot.options && snapshot.options.planned);
     this.relativeDateMode = !!(snapshot.options && snapshot.options.relativeDate);
+    this.taskSortMode = normalizeTaskSortMode(snapshot.options && snapshot.options.taskSort);
     this.syncId = '';
     this.currentBlock = null;
     this.mode = 'new';
@@ -2146,7 +2221,9 @@ class TimeScheduleBuilderModal extends Modal {
           taskList.createDiv({ cls: 'tsb-task-empty', text: emptyLabel });
         }
         const renderTaskLevel = (taskArray, level, parentPath = []) => {
-          taskArray.forEach((task, taskIndex) => {
+          sortTasksForDisplay(taskArray, true, this.taskSortMode).forEach((task) => {
+            const taskIndex = taskArray.indexOf(task);
+            if (taskIndex < 0) return;
             task.children = Array.isArray(task.children) ? task.children.map(child => normalizeTask(child, level + 1)) : [];
             const taskPath = [...parentPath, taskIndex];
             const showTask = this.shouldShowTaskByCompletion(task);
@@ -2160,7 +2237,22 @@ class TimeScheduleBuilderModal extends Modal {
             done.checked = !!task.done;
             done.onchange = () => {
               task.done = !!done.checked;
-              sortTasksInPlace(taskArray);
+              renderTaskEditor();
+              this.updatePreview();
+            };
+            const taskPriority = taskRow.createEl('select', { cls: 'tsb-task-priority-v01018' });
+            taskPriority.setAttribute('aria-label', 'タスク優先度');
+            [
+              ['', '-'],
+              ['!', '!'],
+              ['!!', '!!'],
+              ['!!!', '!!!']
+            ].forEach(([value, label]) => {
+              const opt = taskPriority.createEl('option', { value, text: label });
+              if (value === normalizeTaskPriority(task.priority)) opt.selected = true;
+            });
+            taskPriority.onchange = () => {
+              task.priority = normalizeTaskPriority(taskPriority.value);
               renderTaskEditor();
               this.updatePreview();
             };
@@ -2177,7 +2269,7 @@ class TimeScheduleBuilderModal extends Modal {
               event.preventDefault();
               task.text = taskInput.value || '';
               const inheritedBehavior = normalizeTaskBehavior(task.behavior || behaviorSelect.value);
-              const newTask = { text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] };
+              const newTask = { text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] };
               let focusPath = null;
               if (event.shiftKey) {
                 if (level >= 3) return;
@@ -2201,7 +2293,7 @@ class TimeScheduleBuilderModal extends Modal {
               addChild.onclick = () => {
                 task.children = task.children || [];
                 const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
-                task.children.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+                task.children.push({ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
                 const focusPath = [...taskPath, task.children.length - 1];
                 this.taskFilterIncomplete = true;
                 renderTaskEditor();
@@ -2244,7 +2336,7 @@ class TimeScheduleBuilderModal extends Modal {
         taskToggle.setText(collapsed ? '子▾' : '子▴');
         if (!collapsed && !(this.entries[index].tasks || []).length) {
           const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
-          this.entries[index].tasks = [{ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
+          this.entries[index].tasks = [{ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
           this.taskFilterIncomplete = true;
           renderTaskEditor();
           this.updatePreview();
@@ -2258,7 +2350,7 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncEntriesFromInputs();
         this.entries[index].tasks = this.entries[index].tasks || [];
         const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
-        this.entries[index].tasks.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+        this.entries[index].tasks.push({ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
         const focusPath = [this.entries[index].tasks.length - 1];
         this.taskFilterIncomplete = true;
         renderTaskEditor();
@@ -2275,7 +2367,7 @@ class TimeScheduleBuilderModal extends Modal {
         if (event.shiftKey) {
           this.entries[index].tasks = this.entries[index].tasks || [];
           const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
-          this.entries[index].tasks.push({ text: '', done: false, pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
+          this.entries[index].tasks.push({ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
           const focusPath = [this.entries[index].tasks.length - 1];
           this.taskFilterIncomplete = true;
           taskPanel.removeClass('is-collapsed');
@@ -2562,7 +2654,7 @@ class TimeScheduleBuilderModal extends Modal {
     if (!this.previewEl) return;
     this.syncEntriesFromInputs();
     if (this.followTimeMode) this.applyFollowTimes();
-    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, disableMobileBlockWidth: true });
+    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, taskSort: this.taskSortMode, disableMobileBlockWidth: true });
   }
 }
 
@@ -2809,7 +2901,7 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         }
         if (!block) block = findMatchingTimeScheduleBlock(editor, source);
         if (!block) return false;
-        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate });
+        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate, taskSort: parsed.taskSort });
         replaceBlock(editor, block, markdown);
         return true;
       };
@@ -2818,6 +2910,7 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         title: parsed.title,
         planned: parsed.planned,
         relativeDate: parsed.relativeDate,
+        taskSort: parsed.taskSort,
         syncId: parsed.syncId,
         blockKey,
         expandedState: this.taskExpandedState,
@@ -2829,7 +2922,6 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
           const task = next[entryIndex] && next[entryIndex].tasks ? getTaskByPath(next[entryIndex].tasks, Array.isArray(taskPath) ? taskPath : [taskPath]) : null;
           if (!task) return;
           task.done = checked;
-          sortTasksInPlace(next[entryIndex].tasks);
           if (!persistEntries(next)) new Notice('チェック状態を保存できませんでした。編集モードで更新してください。');
         },
         onEdit: () => {
@@ -2879,6 +2971,7 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
           title: found.parsed.title,
           planned: found.parsed.planned,
           relativeDate: found.parsed.relativeDate,
+          taskSort: found.parsed.taskSort,
           blockKey: `${sync.path}:${sync.id}`,
           expandedState: this.taskExpandedState,
           collapsedState: this.scheduleCollapsedState,
