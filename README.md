@@ -2,6 +2,12 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.16
+
+- Added mobile bottom sheet controls for date, start time, and duration.
+- Added all-day schedule entries with compact mobile editor toggles and date-only rendering.
+- Tightened mobile cards, added per-card 予定追加, and reinforced mobile width classes after reopen.
+
 ## v0.10.15
 
 - Added mobile 表示幅 controls for rendered Time Schedule Blocks: 標準 / 広め / 全幅 plus px margin.
