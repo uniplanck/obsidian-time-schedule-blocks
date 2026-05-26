@@ -598,10 +598,36 @@
   box-shadow: inset 4px 0 0 rgba(100, 116, 139, 0.45);
 }
 
+.tsb-schedule.tsb-productivity-bg-v01020 .tsb-row.tsb-work-row {
+  background: var(--tsb-productive-row-bg);
+  border-color: var(--tsb-productive-row-border);
+}
+
+.tsb-schedule.tsb-unproductive-bg-v01020 .tsb-row.tsb-unproductive-row {
+  background: var(--tsb-unproductive-row-bg);
+  border-color: var(--tsb-unproductive-row-border);
+}
+
 .tsb-has-tasks {
   cursor: pointer;
   border-left-width: 4px;
   background: color-mix(in srgb, var(--tsb-row-bg) 88%, white);
+}
+
+.tsb-schedule.tsb-productivity-bg-v01020 .tsb-row.tsb-work-row.tsb-has-tasks {
+  background: color-mix(in srgb, var(--tsb-productive-row-bg) 88%, white);
+}
+
+.theme-dark .tsb-schedule.tsb-productivity-bg-v01020 .tsb-row.tsb-work-row.tsb-has-tasks {
+  background: color-mix(in srgb, var(--tsb-productive-row-bg) 90%, black);
+}
+
+.tsb-schedule.tsb-unproductive-bg-v01020 .tsb-row.tsb-unproductive-row.tsb-has-tasks {
+  background: color-mix(in srgb, var(--tsb-unproductive-row-bg) 88%, white);
+}
+
+.theme-dark .tsb-schedule.tsb-unproductive-bg-v01020 .tsb-row.tsb-unproductive-row.tsb-has-tasks {
+  background: color-mix(in srgb, var(--tsb-unproductive-row-bg) 90%, black);
 }
 
 .tsb-tasks {
