@@ -2,6 +2,12 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.19
+
+- Added manual-mode task/subtask drag handles for sibling reorder and parent-child moves.
+- Rejected drops that would exceed the existing 3-level task nesting limit.
+- Disabled task drag/drop with a visible note when task sort mode is not manual.
+
 ## v0.10.18
 
 - Added task/subtask priority markers (`!`, `!!`, `!!!`) with compact editor controls.
