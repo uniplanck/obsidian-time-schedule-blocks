@@ -169,6 +169,30 @@ const PRESETS = {
   }
 };
 
+const PRODUCTIVITY_BG_PRESETS = {
+  none: { label: 'なし' },
+  subtle: { label: '控えめ', bg: 'color-mix(in srgb, var(--tsb-row-bg) 84%, rgba(59, 130, 246, 0.24))', border: 'color-mix(in srgb, var(--tsb-border) 70%, rgba(59, 130, 246, 0.52))' },
+  green: { label: '緑', bg: 'color-mix(in srgb, var(--tsb-row-bg) 70%, rgba(34, 197, 94, 0.32))', border: 'rgba(34, 197, 94, 0.52)' },
+  blue: { label: '青', bg: 'color-mix(in srgb, var(--tsb-row-bg) 70%, rgba(59, 130, 246, 0.3))', border: 'rgba(59, 130, 246, 0.5)' },
+  yellow: { label: '黄', bg: 'color-mix(in srgb, var(--tsb-row-bg) 70%, rgba(234, 179, 8, 0.28))', border: 'rgba(234, 179, 8, 0.48)' }
+};
+
+const UNPRODUCTIVE_BG_PRESETS = {
+  none: { label: 'なし' },
+  subtle: { label: '控えめ', bg: 'color-mix(in srgb, var(--tsb-row-bg) 86%, rgba(100, 116, 139, 0.24))', border: 'color-mix(in srgb, var(--tsb-border) 70%, rgba(100, 116, 139, 0.5))' },
+  red: { label: '赤', bg: 'color-mix(in srgb, var(--tsb-row-bg) 72%, rgba(239, 68, 68, 0.28))', border: 'rgba(239, 68, 68, 0.5)' },
+  gray: { label: 'グレー', bg: 'color-mix(in srgb, var(--tsb-row-bg) 72%, rgba(100, 116, 139, 0.28))', border: 'rgba(100, 116, 139, 0.5)' },
+  purple: { label: '紫', bg: 'color-mix(in srgb, var(--tsb-row-bg) 72%, rgba(168, 85, 247, 0.28))', border: 'rgba(168, 85, 247, 0.48)' }
+};
+
+function normalizeProductiveBg(value) {
+  return PRODUCTIVITY_BG_PRESETS[value] ? value : 'none';
+}
+
+function normalizeUnproductiveBg(value) {
+  return UNPRODUCTIVE_BG_PRESETS[value] ? value : 'none';
+}
+
 function pad2(v) {
   return String(v).padStart(2, '0');
 }
@@ -634,7 +658,7 @@ function parseScheduleLine(line) {
 }
 
 function parseBlock(source) {
-  const meta = { showHeader: false, title: '', preset: '', syncId: '', planned: false, relativeDate: false, taskSort: 'manual' };
+  const meta = { showHeader: false, title: '', preset: '', productiveBg: 'none', unproductiveBg: 'none', syncId: '', planned: false, relativeDate: false, taskSort: 'manual' };
   const entries = [];
   let currentEntry = null;
   const taskStack = [];
@@ -656,6 +680,16 @@ function parseBlock(source) {
     const presetMatch = trimmed.match(/^@preset\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
     if (presetMatch) {
       meta.preset = PRESETS[presetMatch[1]] ? presetMatch[1] : '';
+      return;
+    }
+    const productiveBgMatch = trimmed.match(/^@productiveBg\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
+    if (productiveBgMatch) {
+      meta.productiveBg = normalizeProductiveBg(productiveBgMatch[1]);
+      return;
+    }
+    const unproductiveBgMatch = trimmed.match(/^@unproductiveBg\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
+    if (unproductiveBgMatch) {
+      meta.unproductiveBg = normalizeUnproductiveBg(unproductiveBgMatch[1]);
       return;
     }
     const syncIdMatch = trimmed.match(/^@(id|syncId)\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
@@ -765,6 +799,10 @@ function entriesToSource(entries, blockOptions = {}) {
   if (syncId) lines.push(`@syncId=${syncId}`);
   const preset = blockOptions.preset && PRESETS[blockOptions.preset] ? blockOptions.preset : '';
   if (preset) lines.push(`@preset=${preset}`);
+  const productiveBg = normalizeProductiveBg(blockOptions.productiveBg);
+  const unproductiveBg = normalizeUnproductiveBg(blockOptions.unproductiveBg);
+  if (productiveBg !== 'none') lines.push(`@productiveBg=${productiveBg}`);
+  if (unproductiveBg !== 'none') lines.push(`@unproductiveBg=${unproductiveBg}`);
   if (blockOptions.planned) lines.push('@planned=true');
   if (blockOptions.relativeDate) lines.push('@relativeDate=true');
   const taskSort = normalizeTaskSortMode(blockOptions.taskSort);
@@ -799,6 +837,8 @@ function normalizeScheduleSnapshots(value) {
         showHeader: !!(s.options && s.options.showHeader),
         title: cleanMetaValue(s.options && s.options.title),
         preset: s.options && PRESETS[s.options.preset] ? s.options.preset : '',
+        productiveBg: normalizeProductiveBg(s.options && s.options.productiveBg),
+        unproductiveBg: normalizeUnproductiveBg(s.options && s.options.unproductiveBg),
         planned: !!(s.options && s.options.planned),
         relativeDate: !!(s.options && s.options.relativeDate)
       },
@@ -857,6 +897,23 @@ function applyColorVars(el, settings, presetOverride) {
   el.style.setProperty('--tsb-text', c.text);
 }
 
+function applyProductivityBgVars(el, options = {}) {
+  const productiveBg = normalizeProductiveBg(options.productiveBg);
+  const unproductiveBg = normalizeUnproductiveBg(options.unproductiveBg);
+  const productivePreset = PRODUCTIVITY_BG_PRESETS[productiveBg] || PRODUCTIVITY_BG_PRESETS.none;
+  const unproductivePreset = UNPRODUCTIVE_BG_PRESETS[unproductiveBg] || UNPRODUCTIVE_BG_PRESETS.none;
+  el.toggleClass('tsb-productivity-bg-v01020', productiveBg !== 'none');
+  el.toggleClass('tsb-unproductive-bg-v01020', unproductiveBg !== 'none');
+  if (productivePreset.bg) el.style.setProperty('--tsb-productive-row-bg', productivePreset.bg);
+  else el.style.removeProperty('--tsb-productive-row-bg');
+  if (productivePreset.border) el.style.setProperty('--tsb-productive-row-border', productivePreset.border);
+  else el.style.removeProperty('--tsb-productive-row-border');
+  if (unproductivePreset.bg) el.style.setProperty('--tsb-unproductive-row-bg', unproductivePreset.bg);
+  else el.style.removeProperty('--tsb-unproductive-row-bg');
+  if (unproductivePreset.border) el.style.setProperty('--tsb-unproductive-row-border', unproductivePreset.border);
+  else el.style.removeProperty('--tsb-unproductive-row-border');
+}
+
 function isInteractiveTarget(event) {
   return !!(event && event.target && event.target.closest && event.target.closest('button,input,select,textarea,a'));
 }
@@ -883,6 +940,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   container.toggleClass('tsb-mobile-reopen-fix-v01016', mobileLayout);
   container.toggleClass('tsb-compact', !!settings.compact);
   applyColorVars(container, settings, presetOverride);
+  applyProductivityBgVars(container, options);
   if (!options.disableMobileBlockWidth) applyMobileBlockWidthVars(container, settings);
   const expandedState = options.expandedState || new Map();
   const collapsedState = options.collapsedState || new Map();
@@ -1314,6 +1372,8 @@ class TimeScheduleBuilderModal extends Modal {
     this.relativeDateMode = parsed ? !!parsed.relativeDate : false;
     this.taskSortMode = parsed ? normalizeTaskSortMode(parsed.taskSort) : 'manual';
     this.previewPreset = parsed && parsed.preset ? parsed.preset : (plugin.settings.preset || 'softBlue');
+    this.productiveBg = parsed ? normalizeProductiveBg(parsed.productiveBg) : 'none';
+    this.unproductiveBg = parsed ? normalizeUnproductiveBg(parsed.unproductiveBg) : 'none';
     this.simpleTimeMode = !!plugin.settings.simpleTimeMode;
     this.followTimeMode = !!plugin.settings.followTimeMode;
     this.taskFilterIncomplete = true;
@@ -1658,6 +1718,8 @@ class TimeScheduleBuilderModal extends Modal {
         this.relativeDateMode = !!parsed.relativeDate;
         this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
+        this.productiveBg = normalizeProductiveBg(parsed.productiveBg);
+        this.unproductiveBg = normalizeUnproductiveBg(parsed.unproductiveBg);
       } else {
         this.entries = this.defaultEntries();
         this.headerEnabled = false;
@@ -1667,6 +1729,8 @@ class TimeScheduleBuilderModal extends Modal {
         this.relativeDateMode = false;
         this.taskSortMode = 'manual';
         this.previewPreset = this.plugin.settings.preset || 'softBlue';
+        this.productiveBg = 'none';
+        this.unproductiveBg = 'none';
       }
       this.render();
     };
@@ -1690,6 +1754,8 @@ class TimeScheduleBuilderModal extends Modal {
         this.relativeDateMode = !!parsed.relativeDate;
         this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
+        this.productiveBg = normalizeProductiveBg(parsed.productiveBg);
+        this.unproductiveBg = normalizeUnproductiveBg(parsed.unproductiveBg);
         this.render();
       };
     }
@@ -1703,6 +1769,30 @@ class TimeScheduleBuilderModal extends Modal {
     });
     presetSelect.onchange = () => {
       this.previewPreset = presetSelect.value;
+      this.updatePreview();
+    };
+
+    const productiveBgWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
+    productiveBgWrap.createEl('label', { text: '生産背景' });
+    const productiveBgSelect = productiveBgWrap.createEl('select');
+    Object.entries(PRODUCTIVITY_BG_PRESETS).forEach(([key, preset]) => {
+      const opt = productiveBgSelect.createEl('option', { text: preset.label, value: key });
+      if (key === this.productiveBg) opt.selected = true;
+    });
+    productiveBgSelect.onchange = () => {
+      this.productiveBg = normalizeProductiveBg(productiveBgSelect.value);
+      this.updatePreview();
+    };
+
+    const unproductiveBgWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
+    unproductiveBgWrap.createEl('label', { text: '非生産背景' });
+    const unproductiveBgSelect = unproductiveBgWrap.createEl('select');
+    Object.entries(UNPRODUCTIVE_BG_PRESETS).forEach(([key, preset]) => {
+      const opt = unproductiveBgSelect.createEl('option', { text: preset.label, value: key });
+      if (key === this.unproductiveBg) opt.selected = true;
+    });
+    unproductiveBgSelect.onchange = () => {
+      this.unproductiveBg = normalizeUnproductiveBg(unproductiveBgSelect.value);
       this.updatePreview();
     };
 
@@ -1929,6 +2019,8 @@ class TimeScheduleBuilderModal extends Modal {
       showHeader: !!this.headerEnabled,
       title: this.headerTitle,
       preset: this.previewPreset,
+      productiveBg: this.productiveBg,
+      unproductiveBg: this.unproductiveBg,
       syncId,
       planned: this.plannedMode,
       relativeDate: this.relativeDateMode,
@@ -1982,6 +2074,8 @@ class TimeScheduleBuilderModal extends Modal {
     this.headerEnabled = !!(snapshot.options && snapshot.options.showHeader);
     this.headerTitle = cleanMetaValue(snapshot.options && snapshot.options.title);
     this.previewPreset = snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : (this.plugin.settings.preset || 'softBlue');
+    this.productiveBg = normalizeProductiveBg(snapshot.options && snapshot.options.productiveBg);
+    this.unproductiveBg = normalizeUnproductiveBg(snapshot.options && snapshot.options.unproductiveBg);
     this.plannedMode = !!(snapshot.options && snapshot.options.planned);
     this.relativeDateMode = !!(snapshot.options && snapshot.options.relativeDate);
     this.taskSortMode = normalizeTaskSortMode(snapshot.options && snapshot.options.taskSort);
@@ -2861,7 +2955,7 @@ class TimeScheduleBuilderModal extends Modal {
     if (!this.previewEl) return;
     this.syncEntriesFromInputs();
     if (this.followTimeMode) this.applyFollowTimes();
-    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, taskSort: this.taskSortMode, disableMobileBlockWidth: true });
+    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, taskSort: this.taskSortMode, productiveBg: this.productiveBg, unproductiveBg: this.unproductiveBg, disableMobileBlockWidth: true });
   }
 }
 
@@ -3108,7 +3202,7 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         }
         if (!block) block = findMatchingTimeScheduleBlock(editor, source);
         if (!block) return false;
-        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate, taskSort: parsed.taskSort });
+        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, productiveBg: parsed.productiveBg, unproductiveBg: parsed.unproductiveBg, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate, taskSort: parsed.taskSort });
         replaceBlock(editor, block, markdown);
         return true;
       };
@@ -3118,6 +3212,8 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         planned: parsed.planned,
         relativeDate: parsed.relativeDate,
         taskSort: parsed.taskSort,
+        productiveBg: parsed.productiveBg,
+        unproductiveBg: parsed.unproductiveBg,
         syncId: parsed.syncId,
         blockKey,
         expandedState: this.taskExpandedState,
@@ -3179,6 +3275,8 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
           planned: found.parsed.planned,
           relativeDate: found.parsed.relativeDate,
           taskSort: found.parsed.taskSort,
+          productiveBg: found.parsed.productiveBg,
+          unproductiveBg: found.parsed.unproductiveBg,
           blockKey: `${sync.path}:${sync.id}`,
           expandedState: this.taskExpandedState,
           collapsedState: this.scheduleCollapsedState,
@@ -3334,6 +3432,8 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         showHeader: !!(snapshot.options && snapshot.options.showHeader),
         title: cleanMetaValue(snapshot.options && snapshot.options.title),
         preset: snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : '',
+        productiveBg: normalizeProductiveBg(snapshot.options && snapshot.options.productiveBg),
+        unproductiveBg: normalizeUnproductiveBg(snapshot.options && snapshot.options.unproductiveBg),
         planned: !!(snapshot.options && snapshot.options.planned),
         relativeDate: !!(snapshot.options && snapshot.options.relativeDate)
       },

@@ -2,6 +2,12 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.20
+
+- Added block-level 生産背景 / 非生産背景 presets in the `/time` 詳細設定 controls.
+- Productive and unproductive schedule rows can now use independent readable background colors.
+- `なし` disables the row background while preserving the existing productive/unproductive markers.
+
 ## v0.10.19
 
 - Added manual-mode task/subtask drag handles for sibling reorder and parent-child moves.
@@ -160,6 +166,8 @@ Visual schedule blocks for Obsidian.
 @title=今日の予定
 @syncId=tsb-example
 @preset=softBlue
+@productiveBg=green
+@unproductiveBg=red
 @planned=true
 @relativeDate=true
 25/05/19-07:55｜!!_productive_5h30m_スタバ作業

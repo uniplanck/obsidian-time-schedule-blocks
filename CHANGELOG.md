@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.20
+
+- Added block-level productive/unproductive background color presets to `/time` 詳細設定.
+- Rendered schedules and the builder preview now apply the selected productive/unproductive row backgrounds.
+- Added `none` presets so each row background type can be disabled independently.
+
 ## 0.10.19
 
 - Added manual-mode task/subtask drag handles for sibling reorder and parent-child moves.
