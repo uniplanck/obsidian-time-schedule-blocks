@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.21
+
+- Reorganized the `/time` editor into a clearer desktop edit pane plus sticky preview pane.
+- Grouped lower-frequency display/sync/background controls into a compact settings section.
+- Restyled schedule editor rows as cards with clearer labels and less prominent row actions.
+
 ## 0.10.20
 
 - Added block-level productive/unproductive background color presets to `/time` 詳細設定.

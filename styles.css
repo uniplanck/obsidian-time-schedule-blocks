@@ -4506,3 +4506,225 @@ body.is-phone .tsb-schedule.tsb-mobile-reopen-fix-v01016.tsb-mobile-block-width-
   gap: 8px;
   align-items: center;
 }
+
+/* v0.10.21 editor layout consolidation. */
+.tsb-builder-modal .tsb-editor-settings.tsb-settings-collapse-v01021 {
+  margin: 0 0 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  overflow: clip;
+}
+
+.tsb-builder-modal .tsb-settings-collapse-v01021 > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.tsb-builder-modal .tsb-settings-summary-muted {
+  color: var(--text-muted);
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+.tsb-builder-modal .tsb-desktop-muted-toolbar {
+  margin: 0;
+  padding: 0 12px 12px;
+  gap: 10px;
+  align-items: end;
+}
+
+.tsb-builder-modal .tsb-editor-layout-v01021 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 14px;
+  align-items: start;
+}
+
+.tsb-builder-modal .tsb-editor-main-pane-v01021,
+.tsb-builder-modal .tsb-preview-pane-v01021 {
+  min-width: 0;
+}
+
+.tsb-builder-modal .tsb-preview-pane-v01021 {
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+
+.tsb-builder-modal .tsb-preview-pane-v01021 .tsb-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 0;
+}
+
+.tsb-builder-modal .tsb-preview-pane-v01021 .tsb-modal-preview {
+  max-height: min(58vh, 620px);
+}
+
+.tsb-builder-modal .tsb-editor-layout-v01021 .tsb-form-header {
+  display: none;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021.tsb-desktop-grid-editor-row {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  box-shadow: none;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 + .tsb-schedule-card-v01021 {
+  margin-top: 8px;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-editor {
+  display: grid;
+  grid-template-columns: minmax(132px, .85fr) minmax(116px, .7fr) minmax(128px, .75fr) minmax(80px, .45fr) minmax(220px, 1.4fr) minmax(132px, auto);
+  grid-template-areas:
+    "date start duration priority status ops"
+    "content content content content content ops";
+  gap: 9px;
+  align-items: end;
+  width: 100%;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-mobile-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 750;
+  line-height: 1.15;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-field,
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-duration-group,
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-status-group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-date-section { grid-area: date; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-start-section { grid-area: start; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-duration-group-section { grid-area: duration; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-priority-section { grid-area: priority; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-status-group-section { grid-area: status; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-content-section { grid-area: content; }
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-ops-section { grid-area: ops; }
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-duration-group {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-duration-group .tsb-group-label {
+  grid-column: 1 / -1;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-status-group {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-status-group .tsb-group-label {
+  grid-column: 1 / -1;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-icon-toggle {
+  width: auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 7px;
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-ops {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  opacity: .78;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-ops .tsb-mobile-label {
+  grid-column: 1 / -1;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-ops .tsb-mini-button {
+  min-height: 28px;
+  padding: 2px 6px;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021.is-all-day .tsb-row-start-section,
+.tsb-builder-modal .tsb-schedule-card-v01021.is-all-day .tsb-row-duration-group-section {
+  display: none;
+}
+
+.tsb-builder-modal .tsb-schedule-card-v01021 .tsb-task-panel {
+  margin-top: 10px;
+}
+
+.tsb-builder-modal .tsb-card-list-actions-v01021 {
+  margin-top: 10px;
+}
+
+.tsb-builder-modal .tsb-sticky-actions-v01021 {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 12px -2px 0;
+  padding: 12px 2px 0;
+  background: var(--background-primary);
+}
+
+.tsb-builder-modal .tsb-icon-toggles .tsb-icon-toggle {
+  width: auto;
+  min-width: 44px;
+  padding: 0 8px;
+  font-size: .82rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 1120px) {
+  .tsb-builder-modal .tsb-editor-layout-v01021 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tsb-builder-modal .tsb-preview-pane-v01021 {
+    position: static;
+  }
+
+  .tsb-builder-modal .tsb-schedule-card-v01021 .tsb-row-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "content content"
+      "date start"
+      "duration priority"
+      "status status"
+      "ops ops";
+  }
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-editor-layout-v01021 {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 10px !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-preview-pane-v01021 {
+  position: static !important;
+}
+
+.tsb-builder-modal.tsb-builder-mobile-mode .tsb-sticky-actions-v01021 {
+  position: static !important;
+  margin-top: 12px !important;
+  padding-top: 14px !important;
+}
