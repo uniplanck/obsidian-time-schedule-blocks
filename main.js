@@ -482,6 +482,87 @@ function getTaskByPath(tasks, path) {
   return task;
 }
 
+function sameTaskPath(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((value, index) => Number(value) === Number(b[index]));
+}
+
+function isTaskPathPrefix(prefix, path) {
+  if (!Array.isArray(prefix) || !Array.isArray(path) || prefix.length > path.length) return false;
+  return prefix.every((value, index) => Number(value) === Number(path[index]));
+}
+
+function taskTreeDepth(task) {
+  const children = task && Array.isArray(task.children) ? task.children : [];
+  return 1 + children.reduce((max, child) => Math.max(max, taskTreeDepth(child)), 0);
+}
+
+function getTaskListByParentPath(tasks, parentPath) {
+  let list = tasks;
+  for (const rawIndex of parentPath || []) {
+    const index = Number(rawIndex);
+    const parent = Array.isArray(list) ? list[index] : null;
+    if (!parent) return null;
+    parent.children = Array.isArray(parent.children) ? parent.children : [];
+    list = parent.children;
+  }
+  return Array.isArray(list) ? list : null;
+}
+
+function adjustTaskPathAfterRemoval(sourcePath, targetPath) {
+  const next = (targetPath || []).map(Number);
+  const sourceParent = (sourcePath || []).slice(0, -1).map(Number);
+  const sourceIndex = Number(sourcePath[sourcePath.length - 1]);
+  if (next.length > sourceParent.length && sameTaskPath(sourceParent, next.slice(0, sourceParent.length)) && sourceIndex < next[sourceParent.length]) {
+    next[sourceParent.length] -= 1;
+  }
+  return next;
+}
+
+function canMoveTaskInTree(tasks, sourcePath, targetPath, position) {
+  sourcePath = Array.isArray(sourcePath) ? sourcePath.map(Number) : [];
+  targetPath = Array.isArray(targetPath) ? targetPath.map(Number) : [];
+  if (!Array.isArray(tasks) || !sourcePath.length || !targetPath.length) return false;
+  const source = getTaskByPath(tasks, sourcePath);
+  const target = getTaskByPath(tasks, targetPath);
+  if (!source || !target || sameTaskPath(sourcePath, targetPath) || isTaskPathPrefix(sourcePath, targetPath)) return false;
+  const subtreeDepth = taskTreeDepth(source);
+  const targetLevel = targetPath.length;
+  const newLevel = position === 'child' ? targetLevel + 1 : targetLevel;
+  return newLevel + subtreeDepth - 1 <= 3;
+}
+
+function moveTaskInTree(tasks, sourcePath, targetPath, position) {
+  // tsb-task-reparent-v01019
+  const normalizedPosition = position === 'before' || position === 'after' ? position : 'child';
+  if (!canMoveTaskInTree(tasks, sourcePath, targetPath, normalizedPosition)) return false;
+  const sourceParentPath = sourcePath.slice(0, -1).map(Number);
+  const sourceIndex = Number(sourcePath[sourcePath.length - 1]);
+  const sourceList = getTaskListByParentPath(tasks, sourceParentPath);
+  if (!sourceList || !sourceList[sourceIndex]) return false;
+  const [moved] = sourceList.splice(sourceIndex, 1);
+  const adjustedTargetPath = adjustTaskPathAfterRemoval(sourcePath, targetPath);
+  if (normalizedPosition === 'child') {
+    const target = getTaskByPath(tasks, adjustedTargetPath);
+    if (!target) {
+      sourceList.splice(sourceIndex, 0, moved);
+      return false;
+    }
+    target.children = Array.isArray(target.children) ? target.children : [];
+    target.children.push(moved);
+    return true;
+  }
+  const targetParentPath = adjustedTargetPath.slice(0, -1);
+  const targetIndex = Number(adjustedTargetPath[adjustedTargetPath.length - 1]);
+  const targetList = getTaskListByParentPath(tasks, targetParentPath);
+  if (!targetList) {
+    sourceList.splice(sourceIndex, 0, moved);
+    return false;
+  }
+  targetList.splice(normalizedPosition === 'before' ? targetIndex : targetIndex + 1, 0, moved);
+  return true;
+}
+
 function intFromInput(value) {
   const n = Number(String(value || '').replace(/[^0-9.-]/g, ''));
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
@@ -2183,6 +2264,11 @@ class TimeScheduleBuilderModal extends Modal {
       const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: `tsb-task-panel ${openTaskPanelForFocus ? '' : 'is-collapsed'}` });
       const taskTools = taskPanel.createDiv({ cls: 'tsb-task-panel-tools' });
       taskTools.createSpan({ cls: 'tsb-task-panel-label', text: '子タスク設定' });
+      const taskDndEnabled = normalizeTaskSortMode(this.taskSortMode) === 'manual';
+      taskPanel.toggleClass('tsb-task-dnd-disabled-panel', !taskDndEnabled);
+      if (!taskDndEnabled) {
+        taskTools.createSpan({ cls: 'tsb-task-dnd-disabled tsb-task-dnd-v01019', text: 'ドラッグは手動順のみ' });
+      }
       const behaviorSelect = taskTools.createEl('select');
       const applyBehaviorToTasks = (taskArray, behavior) => {
         (taskArray || []).forEach(task => {
@@ -2209,8 +2295,48 @@ class TimeScheduleBuilderModal extends Modal {
         taskList.empty();
         const filter = this.getCompletionFilter();
         taskPanel.toggleClass('is-completed-mode', filter.showCompleted && !filter.showIncomplete);
+        taskPanel.toggleClass('tsb-task-dnd-disabled-panel', !taskDndEnabled);
         const tasks = sortTasksInPlace(this.entries[index].tasks || []);
         this.entries[index].tasks = tasks;
+        let pointerDrag = null;
+        const clearTaskDropState = () => {
+          taskList.querySelectorAll('.tsb-task-editor-row').forEach(el => {
+            el.removeClass('is-task-drop-before');
+            el.removeClass('is-task-drop-after');
+            el.removeClass('is-task-drop-child');
+            el.removeClass('is-task-drop-invalid');
+          });
+        };
+        const taskPathFromRow = (targetRow) => String(targetRow.dataset.tsbTaskPath || '').split('.').map(Number).filter(Number.isFinite);
+        let nativeDragPath = null;
+        const taskDropPosition = (event, targetRow) => {
+          const rect = targetRow.getBoundingClientRect();
+          const y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5;
+          if (y < 0.28) return 'before';
+          if (y > 0.72) return 'after';
+          return 'child';
+        };
+        const applyTaskDropClass = (targetRow, position, valid) => {
+          clearTaskDropState();
+          targetRow.addClass(valid ? `is-task-drop-${position}` : 'is-task-drop-invalid');
+        };
+        const getTaskDrop = (target, event, sourcePath) => {
+          const targetRow = target && target.closest ? target.closest('.tsb-task-editor-row') : null;
+          if (!targetRow) return null;
+          const targetPath = taskPathFromRow(targetRow);
+          const position = taskDropPosition(event, targetRow);
+          const valid = taskDndEnabled && canMoveTaskInTree(tasks, sourcePath, targetPath, position);
+          return { targetRow, targetPath, position, valid };
+        };
+        const finishTaskDrop = (drop, sourcePath) => {
+          clearTaskDropState();
+          if (!drop || !drop.valid) return;
+          if (moveTaskInTree(tasks, sourcePath, drop.targetPath, drop.position)) {
+            renderTaskEditor();
+            this.updatePreview();
+            this.scheduleAutosave();
+          }
+        };
         const hasShownTasks = (taskArray) => (taskArray || []).some(task => {
           if (!task) return false;
           if (this.shouldShowTaskByCompletion(task)) return true;
@@ -2233,6 +2359,87 @@ class TimeScheduleBuilderModal extends Modal {
             }
             const taskRow = taskList.createDiv({ cls: 'tsb-task-editor-row' });
             taskRow.style.setProperty('--tsb-task-level', String(level - 1));
+            taskRow.dataset.tsbTaskPath = taskPath.join('.');
+            taskRow.dataset.tsbTaskLevel = String(level);
+            const dragHandle = taskRow.createEl('button', { text: '↕', cls: 'tsb-task-drag-handle tsb-task-dnd-v01019' });
+            dragHandle.type = 'button';
+            dragHandle.disabled = !taskDndEnabled;
+            dragHandle.draggable = taskDndEnabled;
+            dragHandle.setAttribute('aria-label', taskDndEnabled ? 'タスクをドラッグして並べ替え' : 'タスクドラッグは手動順のみ有効');
+            dragHandle.setAttribute('title', taskDndEnabled ? 'ドラッグでタスク移動' : 'ドラッグは手動順のみ');
+            dragHandle.addEventListener('dragstart', (event) => {
+              if (!taskDndEnabled) return;
+              event.stopPropagation();
+              taskRow.addClass('is-task-dragging');
+              nativeDragPath = taskPath;
+              event.dataTransfer.setData('application/x-tsb-task', JSON.stringify({ entryIndex: index, path: taskPath }));
+              event.dataTransfer.effectAllowed = 'move';
+            });
+            dragHandle.addEventListener('dragend', (event) => {
+              event.stopPropagation();
+              nativeDragPath = null;
+              taskRow.removeClass('is-task-dragging');
+              clearTaskDropState();
+            });
+            dragHandle.addEventListener('pointerdown', (event) => {
+              if (!taskDndEnabled || event.button > 0) return;
+              event.stopPropagation();
+              pointerDrag = { sourcePath: taskPath, startX: event.clientX, startY: event.clientY, dragging: false };
+              const onPointerMove = (moveEvent) => {
+                if (!pointerDrag) return;
+                const distance = Math.abs(moveEvent.clientX - pointerDrag.startX) + Math.abs(moveEvent.clientY - pointerDrag.startY);
+                if (distance < 8 && !pointerDrag.dragging) return;
+                pointerDrag.dragging = true;
+                moveEvent.preventDefault();
+                taskRow.addClass('is-task-dragging');
+                const target = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+                const drop = getTaskDrop(target, moveEvent, pointerDrag.sourcePath);
+                if (drop) applyTaskDropClass(drop.targetRow, drop.position, drop.valid);
+                else clearTaskDropState();
+              };
+              const onPointerUp = (upEvent) => {
+                document.removeEventListener('pointermove', onPointerMove);
+                document.removeEventListener('pointerup', onPointerUp);
+                document.removeEventListener('pointercancel', onPointerUp);
+                taskRow.removeClass('is-task-dragging');
+                if (pointerDrag && pointerDrag.dragging) {
+                  upEvent.preventDefault();
+                  upEvent.stopPropagation();
+                  const target = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
+                  finishTaskDrop(getTaskDrop(target, upEvent, pointerDrag.sourcePath), pointerDrag.sourcePath);
+                } else {
+                  clearTaskDropState();
+                }
+                pointerDrag = null;
+              };
+              document.addEventListener('pointermove', onPointerMove, { passive: false });
+              document.addEventListener('pointerup', onPointerUp);
+              document.addEventListener('pointercancel', onPointerUp);
+            });
+            taskRow.addEventListener('dragover', (event) => {
+              const raw = event.dataTransfer && event.dataTransfer.getData('application/x-tsb-task');
+              if (!raw && !nativeDragPath) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const sourcePath = raw ? (JSON.parse(raw).path || []) : nativeDragPath;
+              const drop = getTaskDrop(taskRow, event, sourcePath || []);
+              if (drop) applyTaskDropClass(drop.targetRow, drop.position, drop.valid);
+              event.dataTransfer.dropEffect = drop && drop.valid ? 'move' : 'none';
+            });
+            taskRow.addEventListener('dragleave', (event) => {
+              event.stopPropagation();
+              if (!taskList.contains(event.relatedTarget)) clearTaskDropState();
+            });
+            taskRow.addEventListener('drop', (event) => {
+              const raw = event.dataTransfer && event.dataTransfer.getData('application/x-tsb-task');
+              if (!raw && !nativeDragPath) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const source = raw ? JSON.parse(raw) : { entryIndex: index, path: nativeDragPath };
+              if (Number(source.entryIndex) !== index) return clearTaskDropState();
+              finishTaskDrop(getTaskDrop(taskRow, event, source.path || []), source.path || []);
+              nativeDragPath = null;
+            });
             const done = taskRow.createEl('input', { type: 'checkbox' });
             done.checked = !!task.done;
             done.onchange = () => {
