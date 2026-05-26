@@ -1642,14 +1642,14 @@ class TimeScheduleBuilderModal extends Modal {
     const mobileMode = isMobileLayout(contentEl);
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014 tsb-mobile-reopen-fix-v01016 tsb-mobile-bottom-sheet-v01016-root' : ''}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014 tsb-mobile-reopen-fix-v01016 tsb-mobile-bottom-sheet-v01016-root' : 'tsb-editor-layout-v01021-root'}` });
     if (mobileMode) applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
 
     rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
 
-    const createSnapshotBar = () => {
+    const createSnapshotBar = (parent = rootEl) => {
       const snapshots = this.plugin.getScheduleSnapshots();
-      const snapshotBar = rootEl.createDiv({ cls: `tsb-snapshot-bar ${mobileMode ? 'tsb-mobile-state-chips' : ''}` });
+      const snapshotBar = parent.createDiv({ cls: `tsb-snapshot-bar ${mobileMode ? 'tsb-mobile-state-chips' : ''}` });
       const snapshotBtn = snapshotBar.createEl('button', { text: '状態保存' });
       snapshotBtn.type = 'button';
       snapshotBtn.onclick = async () => this.saveSnapshot();
@@ -1685,8 +1685,15 @@ class TimeScheduleBuilderModal extends Modal {
         detailPanel.toggleClass('is-collapsed', !this.mobileDetailOpen);
       };
     }
-    const toolbarHost = mobileMode ? detailPanel : rootEl;
-    const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : ''}` });
+    let desktopSettings = null;
+    if (!mobileMode) {
+      desktopSettings = rootEl.createEl('details', { cls: 'tsb-editor-settings tsb-settings-collapse-v01021' });
+      const settingsSummary = desktopSettings.createEl('summary');
+      settingsSummary.createSpan({ cls: 'tsb-settings-summary-main', text: '表示・同期設定' });
+      settingsSummary.createSpan({ cls: 'tsb-settings-summary-muted', text: 'Mode / Edit target / Color / header / sync / background / flags' });
+    }
+    const toolbarHost = mobileMode ? detailPanel : desktopSettings;
+    const toolbar = toolbarHost.createDiv({ cls: `tsb-builder-toolbar ${mobileMode ? 'tsb-mobile-top-tools' : 'tsb-desktop-muted-toolbar'}` });
     if (mobileMode) this.createMobileDensityControl(toolbar, rootEl);
     if (mobileMode) this.createMobileBlockWidthControl(toolbar);
     const modeWrap = toolbar.createDiv({ cls: 'tsb-field-inline' });
@@ -1848,7 +1855,7 @@ class TimeScheduleBuilderModal extends Modal {
       await this.plugin.saveSettings();
       this.render();
     };
-    const plannedBtn = iconToggles.createEl('button', { text: '予', cls: `tsb-icon-toggle ${this.plannedMode ? 'is-active' : ''}` });
+    const plannedBtn = iconToggles.createEl('button', { text: '予定', cls: `tsb-icon-toggle ${this.plannedMode ? 'is-active' : ''}` });
     plannedBtn.type = 'button';
     plannedBtn.setAttribute('title', '予定ラベル: 生産予定時間 / 非生産予定時間');
     plannedBtn.onclick = () => {
@@ -1857,7 +1864,7 @@ class TimeScheduleBuilderModal extends Modal {
       plannedBtn.toggleClass('is-active', this.plannedMode);
       this.updatePreview();
     };
-    const relativeDateBtn = iconToggles.createEl('button', { text: '相', cls: `tsb-icon-toggle ${this.relativeDateMode ? 'is-active' : ''}` });
+    const relativeDateBtn = iconToggles.createEl('button', { text: '相対', cls: `tsb-icon-toggle ${this.relativeDateMode ? 'is-active' : ''}` });
     relativeDateBtn.type = 'button';
     relativeDateBtn.setAttribute('title', '相対日付: 今日/明日/昨日/+2/-2');
     relativeDateBtn.onclick = () => {
@@ -1904,7 +1911,7 @@ class TimeScheduleBuilderModal extends Modal {
     };
 
     const help = rootEl.createDiv({ cls: 'tsb-builder-help' });
-    help.setText('日付は今日が既定。⏱で00/15/30/45。🔗で下行の開始と上行の終了を連動。生/非で予定時間を集計。時刻は26:00のような日付繰越にも対応。');
+    help.setText('日付は今日が既定。⏱で00/15/30/45。🔗で下行の開始と上行の終了を連動。生産/非生産で予定時間を集計。時刻は26:00のような日付繰越にも対応。');
 
     if (!mobileMode) createSnapshotBar();
 
@@ -1929,10 +1936,14 @@ class TimeScheduleBuilderModal extends Modal {
       mobileTopAddBtn.onclick = addScheduleEntry;
     }
 
-    this.table = rootEl.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
+    const editorLayout = rootEl.createDiv({ cls: `tsb-editor-layout-v01021 ${mobileMode ? 'tsb-editor-layout-mobile-v01021' : 'tsb-editor-layout-desktop-v01021'}` });
+    const editorPane = editorLayout.createDiv({ cls: 'tsb-editor-main-pane-v01021' });
+    const previewPane = editorLayout.createDiv({ cls: 'tsb-preview-pane-v01021' });
+
+    this.table = editorPane.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
     this.renderRows();
 
-    const actions = rootEl.createDiv({ cls: 'tsb-builder-actions' });
+    const actions = editorPane.createDiv({ cls: 'tsb-builder-actions tsb-card-list-actions-v01021' });
     const addBtn = actions.createEl('button', { text: mobileMode ? '予定を追加' : '+ 行を追加', cls: mobileMode ? 'tsb-mobile-row-add-button tsb-mobile-controls-restore-v01012' : '' });
     addBtn.type = 'button';
     addBtn.onclick = addScheduleEntry;
@@ -1961,11 +1972,11 @@ class TimeScheduleBuilderModal extends Modal {
       this.render();
     };
 
-    const previewHeader = rootEl.createDiv({ cls: 'tsb-preview-header' });
+    const previewHeader = previewPane.createDiv({ cls: 'tsb-preview-header' });
     previewHeader.createEl('h3', { text: 'Preview' });
     const previewToggle = previewHeader.createEl('button', { text: this.previewCollapsed ? '表示' : '隠す', cls: 'tsb-mini-button' });
     previewToggle.type = 'button';
-    this.previewEl = rootEl.createDiv({ cls: `tsb-modal-preview ${this.previewCollapsed ? 'is-collapsed' : ''}` });
+    this.previewEl = previewPane.createDiv({ cls: `tsb-modal-preview ${this.previewCollapsed ? 'is-collapsed' : ''}` });
     previewToggle.onclick = () => {
       this.previewCollapsed = !this.previewCollapsed;
       this.previewEl.toggleClass('is-collapsed', this.previewCollapsed);
@@ -1973,7 +1984,7 @@ class TimeScheduleBuilderModal extends Modal {
     };
     this.updatePreview();
 
-    const footer = rootEl.createDiv({ cls: 'tsb-footer-actions' });
+    const footer = rootEl.createDiv({ cls: 'tsb-footer-actions tsb-sticky-actions-v01021' });
     const saveBtn = footer.createEl('button', { text: '保存', cls: 'mod-cta' });
     saveBtn.onclick = async () => this.saveSchedule();
 
@@ -2109,7 +2120,7 @@ class TimeScheduleBuilderModal extends Modal {
     this.table.toggleClass('tsb-desktop-grid-table', !mobileMode);
     if (!mobileMode) {
       const header = this.table.createDiv({ cls: 'tsb-form-header' });
-      ['日付', '開始', 'h', 'm', '内容', '優先', '生産', '非生産', '終日/子', '操作'].forEach(text => header.createDiv({ text }));
+      ['日付', '開始', '時間', '分', '予定名', '優先度', '生産', '非生産', '終日/子タスク', '操作'].forEach(text => header.createDiv({ text }));
     }
     if (this.mobileExpandedRowIndex != null && !Number.isFinite(this.mobileExpandedRowIndex)) this.mobileExpandedRowIndex = 0;
     if (this.entries.length && this.mobileExpandedRowIndex != null) this.mobileExpandedRowIndex = Math.max(0, Math.min(this.mobileExpandedRowIndex, this.entries.length - 1));
@@ -2118,7 +2129,7 @@ class TimeScheduleBuilderModal extends Modal {
       this.entries[index] = entry;
       entry.tasks = Array.isArray(entry.tasks) ? entry.tasks.map(normalizeTask) : [];
       const isExpanded = !mobileMode || index === this.mobileExpandedRowIndex;
-      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card ${entry.allDay ? 'is-all-day' : ''} ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : `tsb-form-row tsb-desktop-grid-editor-row ${entry.allDay ? 'is-all-day' : ''}` });
+      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card tsb-schedule-card-v01021 ${entry.allDay ? 'is-all-day' : ''} ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : `tsb-form-row tsb-desktop-grid-editor-row tsb-schedule-card-v01021 ${entry.allDay ? 'is-all-day' : ''}` });
       if (mobileMode) {
         const summary = this.getMobileRowSummary(entry);
         const summaryEl = row.createDiv({ cls: 'tsb-mobile-card-summary' });
@@ -2327,15 +2338,15 @@ class TimeScheduleBuilderModal extends Modal {
       });
 
       const statusGroup = (mobileMode ? secondaryRow : editorEl).createDiv({ cls: `tsb-row-status-group tsb-row-status-group-section ${mobileMode ? 'tsb-mobile-status-inline' : ''}` });
-      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 終日 / 子' : '生産/非生産/終日/子タスク' });
-      const productiveButton = statusGroup.createEl('button', { text: mobileMode ? '生産' : '生', cls: `tsb-icon-toggle tsb-work-toggle ${entry.productive ? 'is-active' : ''}` });
+      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 終日 / 子タスク' : '生産/非生産/終日/子タスク' });
+      const productiveButton = statusGroup.createEl('button', { text: '生産', cls: `tsb-icon-toggle tsb-work-toggle ${entry.productive ? 'is-active' : ''}` });
       productiveButton.addClass('tsb-row-work-section');
       productiveButton.setAttribute('title', 'この行を生産時間として集計');
       productiveButton.setAttribute('aria-label', '生産');
       productiveButton.type = 'button';
       productiveButton.dataset.active = entry.productive ? '1' : '0';
 
-      const unproductiveButton = statusGroup.createEl('button', { text: mobileMode ? '非生産' : '非', cls: `tsb-icon-toggle tsb-unproductive-toggle ${entry.unproductive ? 'is-active' : ''}` });
+      const unproductiveButton = statusGroup.createEl('button', { text: '非生産', cls: `tsb-icon-toggle tsb-unproductive-toggle ${entry.unproductive ? 'is-active' : ''}` });
       unproductiveButton.addClass('tsb-row-unproductive-section');
       unproductiveButton.setAttribute('title', 'この行を非生産時間として集計');
       unproductiveButton.setAttribute('aria-label', '非生産');
@@ -2350,7 +2361,7 @@ class TimeScheduleBuilderModal extends Modal {
       allDayButton.dataset.active = entry.allDay ? '1' : '0';
 
       const openTaskPanelForFocus = !!(this.pendingFocus && this.pendingFocus.type === 'task' && this.pendingFocus.entryIndex === index);
-      const taskToggle = statusGroup.createEl('button', { text: openTaskPanelForFocus ? '子▴' : '子▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
+      const taskToggle = statusGroup.createEl('button', { text: openTaskPanelForFocus ? '子タスク▴' : '子タスク▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
       taskToggle.addClass('tsb-row-task-section');
       taskToggle.type = 'button';
       taskToggle.setAttribute('title', '子タスク編集を開閉');
@@ -2589,7 +2600,7 @@ class TimeScheduleBuilderModal extends Modal {
             });
             const controls = taskRow.createDiv({ cls: 'tsb-task-editor-controls' });
             if (level < 3) {
-              const addChild = controls.createEl('button', { text: '+子', cls: 'tsb-mini-button' });
+              const addChild = controls.createEl('button', { text: '+子タスク', cls: 'tsb-mini-button' });
               addChild.type = 'button';
               addChild.onclick = () => {
                 task.children = task.children || [];
@@ -2634,7 +2645,7 @@ class TimeScheduleBuilderModal extends Modal {
       taskToggle.onclick = () => {
         const collapsed = !taskPanel.hasClass('is-collapsed');
         taskPanel.toggleClass('is-collapsed', collapsed);
-        taskToggle.setText(collapsed ? '子▾' : '子▴');
+        taskToggle.setText(collapsed ? '子タスク▾' : '子タスク▴');
         if (!collapsed && !(this.entries[index].tasks || []).length) {
           const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
           this.entries[index].tasks = [{ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
@@ -2645,7 +2656,7 @@ class TimeScheduleBuilderModal extends Modal {
         }
       };
 
-      const addTaskBtn = taskPanel.createEl('button', { text: '+ 小タスク追加', cls: 'tsb-mini-button' });
+      const addTaskBtn = taskPanel.createEl('button', { text: '+ 子タスク追加', cls: 'tsb-mini-button' });
       addTaskBtn.type = 'button';
       addTaskBtn.onclick = () => {
         this.syncEntriesFromInputs();
@@ -2672,7 +2683,7 @@ class TimeScheduleBuilderModal extends Modal {
           const focusPath = [this.entries[index].tasks.length - 1];
           this.taskFilterIncomplete = true;
           taskPanel.removeClass('is-collapsed');
-          taskToggle.setText('子▴');
+          taskToggle.setText('子タスク▴');
           renderTaskEditor();
           this.updatePreview();
           this.scheduleAutosave();

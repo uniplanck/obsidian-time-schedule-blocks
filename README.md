@@ -2,6 +2,11 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.21
+
+- Consolidated the `/time` editor layout with desktop edit/preview panes, compact advanced settings, card-like schedule rows, and easier save/close access.
+- Expanded short editor labels such as 生産 / 非生産 / 子タスク / 相対 / 予定 while keeping the existing mobile editor flow.
+
 ## v0.10.20
 
 - Added block-level 生産背景 / 非生産背景 presets in the `/time` 詳細設定 controls.
