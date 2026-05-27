@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.11.6
+
+- Added daily compare source selection by `syncId` from other markdown files in the vault.
+- Added `leftSourcePath` / `rightSourcePath` for cross-file-safe syncId resolution, with duplicate syncId warnings and read-only cross-file edit behavior.
+
+## 0.11.5
+
+- Retargeted daily compare collapse to the top header row (`予定 / 実施`, date, `比較設定`), hiding only the comparison body while keeping the header visible.
+
+## 0.11.4
+
+- Added daily compare header collapse: clicking 予定 or 実施 toggles that column body while keeping the column card, totals, and edit controls visible.
+
+## 0.11.3
+
+- Fixed rendered task badge alignment so the empty circle, numbers, and `9+` share a stable left slot.
+- Hid the right-side rendered task count while preserving duration and productivity labels.
+
+## 0.11.2
+
+- Replaced the rendered left child task solid dot with an incomplete child task count badge, including nested incomplete tasks recursively.
+
+## 0.11.1
+
+- Added daily compare column settings for left/right syncId sources, titles, and date pill visibility.
+- Kept extended times such as `24:30` and `26:00` on the source logical day in daily compare.
+- Reused normal schedule row background behavior inside daily compare columns.
+
+## 0.11.0
+
+- Added `timeschedule-diff` `view=daily` for daily planned/actual comparison.
+- Planned entries use existing `@planned=true` timeschedule blocks; actual entries use blocks where `@planned` is missing or false.
+- Daily compare shows 予定 / 実施 columns on desktop and stacked columns on mobile.
+
 ## 0.10.41
 
 - Changes the per-block left date pill/frame setting to a button-style toggle.

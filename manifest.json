@@ -1,10 +1,10 @@
 {
   "id": "time-schedule-blocks",
   "name": "Time Schedule Blocks",
-  "version": "0.10.41",
+  "version": "0.11.6",
   "minAppVersion": "1.5.0",
-  "description": "Create and edit visual time schedule blocks with work totals, child tasks, duration ranges, presets, and a form builder.",
-  "author": "OpenAI",
-  "authorUrl": "https://openai.com",
+  "description": "Create visual time schedule blocks in Obsidian with planned/actual comparison, child tasks, productivity totals, and reusable syncId sources.",
+  "author": "uniplanck",
+  "authorUrl": "https://github.com/uniplanck",
   "isDesktopOnly": false
 }

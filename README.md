@@ -2,6 +2,64 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.11.6
+
+- Daily compare sources can be selected by `syncId` from other markdown files in the same vault.
+- Cross-file selections are stored with `leftSourcePath=...` / `rightSourcePath=...` alongside `leftSyncId` / `rightSyncId`; older notes with only syncId still work.
+- Duplicate syncIds are not auto-picked; daily compare shows a compact warning instead.
+- Cross-file sources are read-only from the compare view. The edit button opens the source note instead of mutating it.
+
+## v0.11.5
+
+- Daily compare top header (`予定 / 実施`, date, `比較設定`) can collapse or expand the whole comparison body while keeping the header visible.
+
+## v0.11.4
+
+- Daily compare 予定 / 実施 column headers can collapse or expand each column body while keeping headers, totals, and edit buttons visible.
+
+## v0.11.3
+
+- Fixes rendered task badge alignment by giving the left indicator a fixed slot shared by the empty circle and count badge.
+- Hides the right-side task count while keeping duration, productivity labels, child task UI, and open/close controls visible.
+
+## v0.11.2
+
+- The left child task indicator now shows the incomplete child task count instead of a solid dot.
+- `0` incomplete tasks show an empty circle; `1` or more show a number badge, capped as `9+`.
+- Nested incomplete child tasks are included recursively, while completed tasks are not counted.
+
+## v0.11.1
+
+- Daily compare can directly select left/right columns by `syncId`:
+  - `leftSyncId=...`
+  - `rightSyncId=...`
+- The compare settings editor lists syncId sources from the current note and labels them by block header/title when available, with syncId shown as fallback/secondary text.
+- Column titles can be overridden with `leftTitle=...` and `rightTitle=...`.
+- Left date pills can be controlled per compare column with `leftShowDatePill=true|false` and `rightShowDatePill=true|false`; when omitted, the source block setting is used.
+- Extended times such as `24:30` and `26:00` remain on the source logical day for daily compare inclusion.
+
+Example:
+
+````
+```timeschedule-diff
+date=2026-05-27
+scope=file
+view=daily
+leftSyncId=plan-20260527
+rightSyncId=actual-20260528
+leftTitle=予定
+rightTitle=実施
+leftShowDatePill=false
+rightShowDatePill=true
+```
+````
+
+## v0.11.0
+
+- Adds `timeschedule-diff` `view=daily` for daily planned/actual comparison.
+- `@planned=true` blocks are planned items; `@planned` missing or `@planned=false` blocks are actual items.
+- Daily compare renders PC as 2 columns and SP/mobile as stacked columns.
+
 ## v0.10.41
 
 - Changes the per-block left date pill/frame setting to a button-style toggle.
@@ -277,3 +335,12 @@ id: tsb-example
 date=2026-05-19
 scope=file
 ```
+
+Daily planned/actual compare:
+
+```timeschedule-diff
+view=daily
+date=2026-05-27
+```
+
+In daily compare, `@planned=true` timeschedule blocks appear under 予定, while blocks with `@planned` missing or `@planned=false` appear under 実施. Desktop renders 予定 / 実施 in 2 columns; mobile stacks 予定 then 実施.
