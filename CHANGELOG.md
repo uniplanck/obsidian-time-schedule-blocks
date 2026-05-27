@@ -2,6 +2,7 @@
 
 ## 0.11.6
 
+- Public beta baseline for BRAT installation and README readiness polish.
 - Added daily compare source selection by `syncId` from other markdown files in the vault.
 - Added `leftSourcePath` / `rightSourcePath` for cross-file-safe syncId resolution, with duplicate syncId warnings and read-only cross-file edit behavior.
 
