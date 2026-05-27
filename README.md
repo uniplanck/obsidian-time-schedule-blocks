@@ -2,6 +2,92 @@
 
 Visual schedule blocks for Obsidian.
 
+## v0.10.41
+
+- Changes the per-block left date pill/frame setting to a button-style toggle.
+
+## v0.10.40
+
+- Adds a per-block editor setting to show/hide the rendered left date pill/frame.
+
+## v0.10.39
+
+- Hides the rendered header actual/executed time display, keeping only productivity planned totals.
+
+## v0.10.38
+
+- Removes the rendered header planned-total display and fixes productivity header totals to count only explicit productivity states.
+
+## v0.10.37
+
+- Makes SP editor productivity controls one row and removes the rendered task "非表示" label.
+
+## v0.10.36
+
+- Opens rendered child task descendants recursively when a schedule row or task row is opened.
+
+## v0.10.34
+
+- Hides all-day labels in rendered rows, aligns child-task markers, adds remaining task counts, and adds PC/SP rendered font-size settings.
+
+## v0.10.33
+
+- Hardens SP/mobile rendered width containment and compacts /time editor cards and child task editor.
+
+## v0.10.32
+
+- Repairs iPhone editor width/scroll, makes editor child tasks discoverable, compacts mobile schedule cards, and restores rendered header totals.
+
+## v0.10.31
+
+- Added a transparent native hit button to rendered nested task rows so child tasks can open and close their own child panels without covering checkboxes.
+
+## v0.10.30
+
+- Polished the native full-row child-task hit button so it stays transparent and removed the visible right-side child-task fallback button.
+
+## v0.10.29
+
+- Switches render child-task row tap to a native full-row hit button because listener/proxy approaches were unreliable in real Obsidian.
+
+## v0.10.28
+
+- Binds child-task row tap to the visible rendered card/wrapper while retaining the explicit button fallback.
+
+## v0.10.27
+
+- Restores previous-feeling render row tap by proxying row taps to the working explicit child-task button.
+
+## v0.10.26
+
+- Added a visible render-view child-task toggle button because row-tap behavior was unreliable in real Obsidian.
+
+## v0.10.25
+
+- render-view child-task tap toggle hardfix
+
+## v0.10.24
+
+- Added a third productivity state: **半生産** (half productive) in addition to 生産 (productive) and 非生産 (unproductive).
+- The duration of half-productive tasks is split equally (50/50) between the productive and unproductive totals, without double-counting the total duration.
+- Parse `halfProductive_` / `semiProductive_` / `半生産_` tokens in Markdown blocks.
+- Added support for "半生産背景" (half-productive background) settings and CSS styles.
+- Restored delegated tap/click open-close for rendered schedule rows with child task panels.
+
+## v0.10.23
+
+- Removed the `/time` editor Preview pane, stabilized modal height with internal scrolling, aligned background controls, and cleaned up compact row / child-task editing UI.
+- Added saved-state deletion and row whitespace click/tap for opening child tasks without a visible child-task button.
+- Focus on row inputs and child-task checkboxes no longer changes compact row geometry.
+- Restored rendered view child task display, including inline expand/collapse behavior.
+- Header/display settings now persist immediately when changed.
+- Incomplete and completed task visibility both default to ON.
+
+## v0.10.22
+
+- Repaired desktop `/time` layout width: the right Preview pane now appears only at safer wide modal widths, stays bounded, and schedule cards wrap controls without horizontal overflow.
+- Reduced `/time` schedule card height with compact normal rows, focus-expanded editing labels, compact meta/status chips, and tighter operation controls.
+
 ## v0.10.21
 
 - Consolidated the `/time` editor layout with desktop edit/preview panes, compact advanced settings, card-like schedule rows, and easier save/close access.

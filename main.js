@@ -1,5 +1,9 @@
 const { Plugin, PluginSettingTab, Setting, Modal, Notice, MarkdownView, Platform } = require('obsidian');
 
+// tsb-v01025-render-toggle-hardfix
+// tsb-v01040-left-date-pill-toggle
+// tsb-v01041-left-date-pill-button-ui
+
 const DEFAULT_SETTINGS = {
   preset: 'softBlue',
   showDateBadge: true,
@@ -13,6 +17,22 @@ const DEFAULT_SETTINGS = {
   mobilePopupCardPaddingPx: 7,
   mobileBlockWidthMode: 'wide',
   mobileBlockSideMarginPx: 10,
+  // tsb-render-font-size-settings-v01034
+  desktopScheduleTitleFontSizePx: 15,
+  desktopTaskTextFontSizePx: 14,
+  mobileScheduleTitleFontSizePx: 14,
+  mobileTaskTextFontSizePx: 13,
+  defaultShowHeader: false,
+  defaultHeaderTitle: '',
+  defaultPlannedMode: false,
+  defaultRelativeDateMode: false,
+  defaultProductiveBg: 'none',
+  defaultUnproductiveBg: 'none',
+  // tsb-half-productivity-bg-v01024
+  defaultSemiProductiveBg: 'none',
+  defaultTaskSortMode: 'manual',
+  taskFilterIncomplete: true,
+  taskFilterCompleted: true,
   scheduleSnapshots: [],
   customColors: {
     blockBg: '#eef6ff',
@@ -70,6 +90,25 @@ function applyMobileBlockWidthVars(el, settings) {
   el.addClass('tsb-mobile-block-width-v01015');
   ['standard', 'wide', 'full', 'custom'].forEach(value => el.toggleClass(`tsb-mobile-width-${value}`, mode === value));
   el.style.setProperty('--tsb-mobile-block-side-margin', `${sideMargin}px`);
+}
+
+function getRenderFontSizeSettings(settings) {
+  // tsb-render-font-size-settings-v01034
+  return {
+    desktopScheduleTitleFontSizePx: clampNumber(settings && settings.desktopScheduleTitleFontSizePx, 11, 24, DEFAULT_SETTINGS.desktopScheduleTitleFontSizePx),
+    desktopTaskTextFontSizePx: clampNumber(settings && settings.desktopTaskTextFontSizePx, 10, 22, DEFAULT_SETTINGS.desktopTaskTextFontSizePx),
+    mobileScheduleTitleFontSizePx: clampNumber(settings && settings.mobileScheduleTitleFontSizePx, 10, 22, DEFAULT_SETTINGS.mobileScheduleTitleFontSizePx),
+    mobileTaskTextFontSizePx: clampNumber(settings && settings.mobileTaskTextFontSizePx, 10, 20, DEFAULT_SETTINGS.mobileTaskTextFontSizePx)
+  };
+}
+
+function applyRenderFontSizeVars(el, settings) {
+  // tsb-render-font-size-settings-v01034
+  const fontSizes = getRenderFontSizeSettings(settings || DEFAULT_SETTINGS);
+  el.style.setProperty('--tsb-desktop-schedule-title-font-size', `${fontSizes.desktopScheduleTitleFontSizePx}px`);
+  el.style.setProperty('--tsb-desktop-task-text-font-size', `${fontSizes.desktopTaskTextFontSizePx}px`);
+  el.style.setProperty('--tsb-mobile-schedule-title-font-size', `${fontSizes.mobileScheduleTitleFontSizePx}px`);
+  el.style.setProperty('--tsb-mobile-task-text-font-size', `${fontSizes.mobileTaskTextFontSizePx}px`);
 }
 
 const PRESETS = {
@@ -191,6 +230,19 @@ function normalizeProductiveBg(value) {
 
 function normalizeUnproductiveBg(value) {
   return UNPRODUCTIVE_BG_PRESETS[value] ? value : 'none';
+}
+
+// tsb-half-productivity-bg-v01024
+const SEMIPRODUCTIVE_BG_PRESETS = {
+  none: { label: 'なし' },
+  subtle: { label: '控えめ', bg: 'color-mix(in srgb, var(--tsb-row-bg) 84%, rgba(139, 92, 246, 0.24))', border: 'color-mix(in srgb, var(--tsb-border) 70%, rgba(139, 92, 246, 0.52))' },
+  purple: { label: '紫', bg: 'color-mix(in srgb, var(--tsb-row-bg) 70%, rgba(139, 92, 246, 0.3))', border: 'rgba(139, 92, 246, 0.5)' },
+  pink: { label: 'ピンク', bg: 'color-mix(in srgb, var(--tsb-row-bg) 70%, rgba(236, 72, 153, 0.3))', border: 'rgba(236, 72, 153, 0.5)' }
+};
+
+// tsb-half-productivity-bg-v01024
+function normalizeSemiProductiveBg(value) {
+  return SEMIPRODUCTIVE_BG_PRESETS[value] ? value : 'none';
 }
 
 function pad2(v) {
@@ -446,6 +498,14 @@ function sortTasksForDisplay(tasks, includeHiddenDone = false, sortMode = 'manua
   ];
 }
 
+function hasRenderableTask(task, includeHiddenDone = false) {
+  // tsb-rendered-task-display-restore-v01023
+  if (!task) return false;
+  const hiddenDone = task.done && normalizeTaskBehavior(task.behavior) === 'hidden';
+  if (task.text && (includeHiddenDone || !hiddenDone)) return true;
+  return (task.children || []).some(child => hasRenderableTask(child, includeHiddenDone));
+}
+
 function sortTasksInPlace(tasks) {
   if (!Array.isArray(tasks)) return [];
   for (let i = 0; i < tasks.length; i++) {
@@ -456,8 +516,22 @@ function sortTasksInPlace(tasks) {
 }
 
 function normalizeEntry(entry) {
-  const productive = !!(entry && (entry.productive || entry.work));
-  const unproductive = !!(entry && entry.unproductive) && !productive;
+  // tsb-half-productive-v01024
+  // tsb-semi-productive-v01024
+  let productive = !!(entry && (entry.productive || entry.work));
+  let semiProductive = !!(entry && (entry.semiProductive || entry.halfProductive));
+  let unproductive = !!(entry && entry.unproductive);
+
+  if (productive && semiProductive) {
+    productive = false;
+  }
+  if (productive && unproductive) {
+    unproductive = false;
+  }
+  if (semiProductive && unproductive) {
+    unproductive = false;
+  }
+
   return {
     date: entry && entry.date ? entry.date : '',
     time: entry && entry.time ? entry.time : '',
@@ -465,6 +539,8 @@ function normalizeEntry(entry) {
     allDay: !!(entry && entry.allDay),
     priority: entry && entry.priority ? entry.priority : '',
     productive,
+    semiProductive,
+    halfProductive: semiProductive,
     unproductive,
     content: entry && entry.content ? entry.content : '',
     tasks: ((entry && entry.tasks) || []).map(task => normalizeTask(task))
@@ -485,6 +561,54 @@ function normalizeTask(task, level = 1) {
 
 function cloneEntries(entries) {
   return (entries || []).map(normalizeEntry);
+}
+
+function collectTaskCompletionStats(tasks) {
+  return (tasks || []).reduce((stats, task) => {
+    const normalized = normalizeTask(task);
+    if (hasRenderableTask(normalized, false) && normalized.text && !(normalized.done && normalizeTaskBehavior(normalized.behavior) === 'hidden')) {
+      stats.total += 1;
+      if (normalized.done) stats.done += 1;
+    }
+    const childStats = collectTaskCompletionStats(normalized.children || []);
+    stats.total += childStats.total;
+    stats.done += childStats.done;
+    return stats;
+  }, { total: 0, done: 0 });
+}
+
+function countRemainingTasks(tasks) {
+  // tsb-render-remaining-task-count-recursive-v01034
+  return (tasks || []).reduce((sum, task) => {
+    const normalized = normalizeTask(task);
+    const visible = hasRenderableTask(normalized, false);
+    const selfCount = visible && normalized.text && !normalized.done ? 1 : 0;
+    return sum + selfCount + countRemainingTasks(normalized.children || []);
+  }, 0);
+}
+
+function calculateScheduleHeaderTotals(entries) {
+  // tsb-render-header-totals-restore-v01032
+  // tsb-render-header-productivity-totals-v01032
+  // tsb-render-header-actual-time-total-v01032
+  // tsb-v01038-header-totals-productivity-fix
+  // tsb-render-header-explicit-productive-only-v01038
+  // tsb-render-header-explicit-half-productive-only-v01038
+  // tsb-render-header-explicit-unproductive-only-v01038
+  // tsb-render-header-no-default-productive-v01038
+  return (entries || []).reduce((totals, entry) => {
+    const e = normalizeEntry(entry);
+    if (e.allDay) return totals;
+    const minutes = durationToMinutes(e.duration);
+    if (!minutes) return totals;
+    totals.planned += minutes;
+    if (e.productive) totals.productive += minutes;
+    else if (e.semiProductive) totals.semiProductive += minutes;
+    else if (e.unproductive) totals.unproductive += minutes;
+    const taskStats = collectTaskCompletionStats(e.tasks || []);
+    if (taskStats.total > 0 && taskStats.done > 0) totals.actual += minutes * (taskStats.done / taskStats.total);
+    return totals;
+  }, { planned: 0, productive: 0, semiProductive: 0, unproductive: 0, actual: 0 });
 }
 
 function pruneEmptyTasks(tasks, level = 1) {
@@ -605,6 +729,9 @@ function parseScheduleLine(line) {
   let time = '';
   let priority = '';
   let productive = false;
+  // tsb-half-productive-v01024
+  // tsb-semi-productive-v01024
+  let semiProductive = false;
   let unproductive = false;
   let allDay = false;
 
@@ -636,11 +763,13 @@ function parseScheduleLine(line) {
     right = String(allDayMatch[2] || '').trim();
   }
 
-  const kindMatch = right.match(/^(productive|生産|work|仕事|💼|unproductive|非生産)(?:[_\s]+|$)(.*)$/i);
+  // tsb-half-productive-v01024
+  // tsb-semi-productive-v01024
+  const kindMatch = right.match(/^(productive|生産|work|仕事|💼|unproductive|非生産|semiproductive|halfproductive|semi-productive|half-productive|半生産)(?:[_\s]+|$)(.*)$/i);
   if (kindMatch) {
-    const kind = String(kindMatch[1] || '').toLowerCase();
     productive = /^(productive|生産|work|仕事|💼)$/i.test(kindMatch[1]);
-    unproductive = !productive && /^(unproductive|非生産)$/i.test(kindMatch[1]);
+    semiProductive = /^(semiproductive|halfproductive|semi-productive|half-productive|半生産)$/i.test(kindMatch[1]);
+    unproductive = !productive && !semiProductive && /^(unproductive|非生産)$/i.test(kindMatch[1]);
     right = String(kindMatch[2] || '').trim();
   }
 
@@ -654,11 +783,13 @@ function parseScheduleLine(line) {
     }
   }
 
-  return normalizeEntry({ date, time, duration, allDay, priority, productive, unproductive, content: right, tasks: [] });
+  return normalizeEntry({ date, time, duration, allDay, priority, productive, unproductive, semiProductive, content: right, tasks: [] });
 }
 
 function parseBlock(source) {
-  const meta = { showHeader: false, title: '', preset: '', productiveBg: 'none', unproductiveBg: 'none', syncId: '', planned: false, relativeDate: false, taskSort: 'manual' };
+  // tsb-half-productivity-bg-v01024
+  // tsb-left-date-pill-default-visible-v01040
+  const meta = { showHeader: false, title: '', preset: '', productiveBg: 'none', unproductiveBg: 'none', semiProductiveBg: 'none', syncId: '', planned: false, relativeDate: false, taskSort: 'manual', showLeftDatePill: true };
   const entries = [];
   let currentEntry = null;
   const taskStack = [];
@@ -687,6 +818,12 @@ function parseBlock(source) {
       meta.productiveBg = normalizeProductiveBg(productiveBgMatch[1]);
       return;
     }
+    // tsb-half-productivity-bg-v01024
+    const semiProductiveBgMatch = trimmed.match(/^@(semiProductiveBg|halfProductiveBg)\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
+    if (semiProductiveBgMatch) {
+      meta.semiProductiveBg = normalizeSemiProductiveBg(semiProductiveBgMatch[2]);
+      return;
+    }
     const unproductiveBgMatch = trimmed.match(/^@unproductiveBg\s*[:=]\s*([a-zA-Z0-9_-]+)$/i);
     if (unproductiveBgMatch) {
       meta.unproductiveBg = normalizeUnproductiveBg(unproductiveBgMatch[1]);
@@ -705,6 +842,12 @@ function parseBlock(source) {
     const relativeDateMatch = trimmed.match(/^@relativeDate\s*[:=]\s*(on|off|true|false|1|0|yes|no)$/i);
     if (relativeDateMatch) {
       meta.relativeDate = /^(on|true|1|yes)$/i.test(relativeDateMatch[1]);
+      return;
+    }
+    const showLeftDatePillMatch = trimmed.match(/^@(showLeftDatePill|leftDatePill)\s*[:=]\s*(on|off|true|false|1|0|yes|no)$/i);
+    if (showLeftDatePillMatch) {
+      // tsb-left-date-pill-persist-v01040
+      meta.showLeftDatePill = /^(on|true|1|yes)$/i.test(showLeftDatePillMatch[2]);
       return;
     }
     const taskSortMatch = trimmed.match(/^@taskSort\s*[:=]\s*([a-zA-Z]+)$/i);
@@ -775,12 +918,15 @@ function entryToLine(entry) {
   const duration = entry.allDay ? '' : normalizeDuration(entry.duration || '');
   const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
   const productive = !!entry.productive;
-  const unproductive = !!entry.unproductive && !productive;
+  // tsb-half-productive-v01024
+  // tsb-semi-productive-v01024
+  const semiProductive = !!entry.semiProductive && !productive;
+  const unproductive = !!entry.unproductive && !productive && !semiProductive;
   const content = String(entry.content || '').trim();
   if (!entry.allDay && !time && !content && !(entry.tasks || []).length) return '';
   if (entry.allDay && !date && !content && !(entry.tasks || []).length) return '';
   const left = entry.allDay ? (date || isoToLineDate(todayISO())) : (date ? `${date}-${time || '00:00'}` : (time || '00:00'));
-  const kind = productive ? 'productive_' : (unproductive ? 'unproductive_' : '');
+  const kind = productive ? 'productive_' : (semiProductive ? 'halfProductive_' : (unproductive ? 'unproductive_' : ''));
   const prefix = `${priority ? `${priority}_` : ''}${entry.allDay ? 'allDay_' : ''}${kind}${duration ? `${duration}_` : ''}`;
   const right = `${prefix}${content || '予定'}`;
   const lines = [`${left}｜${right}`];
@@ -800,11 +946,16 @@ function entriesToSource(entries, blockOptions = {}) {
   const preset = blockOptions.preset && PRESETS[blockOptions.preset] ? blockOptions.preset : '';
   if (preset) lines.push(`@preset=${preset}`);
   const productiveBg = normalizeProductiveBg(blockOptions.productiveBg);
+  // tsb-half-productivity-bg-v01024
+  const semiProductiveBg = normalizeSemiProductiveBg(blockOptions.semiProductiveBg);
   const unproductiveBg = normalizeUnproductiveBg(blockOptions.unproductiveBg);
   if (productiveBg !== 'none') lines.push(`@productiveBg=${productiveBg}`);
+  if (semiProductiveBg !== 'none') lines.push(`@semiProductiveBg=${semiProductiveBg}`);
   if (unproductiveBg !== 'none') lines.push(`@unproductiveBg=${unproductiveBg}`);
   if (blockOptions.planned) lines.push('@planned=true');
   if (blockOptions.relativeDate) lines.push('@relativeDate=true');
+  // tsb-left-date-pill-persist-v01040
+  if (blockOptions.showLeftDatePill === false) lines.push('@showLeftDatePill=false');
   const taskSort = normalizeTaskSortMode(blockOptions.taskSort);
   if (taskSort !== 'manual') lines.push(`@taskSort=${taskSort}`);
   const body = entries.map(entryToLine).filter(Boolean);
@@ -838,9 +989,12 @@ function normalizeScheduleSnapshots(value) {
         title: cleanMetaValue(s.options && s.options.title),
         preset: s.options && PRESETS[s.options.preset] ? s.options.preset : '',
         productiveBg: normalizeProductiveBg(s.options && s.options.productiveBg),
+        // tsb-half-productivity-bg-v01024
+        semiProductiveBg: normalizeSemiProductiveBg(s.options && s.options.semiProductiveBg),
         unproductiveBg: normalizeUnproductiveBg(s.options && s.options.unproductiveBg),
         planned: !!(s.options && s.options.planned),
-        relativeDate: !!(s.options && s.options.relativeDate)
+        relativeDate: !!(s.options && s.options.relativeDate),
+        showLeftDatePill: !(s.options && s.options.showLeftDatePill === false)
       },
       originalSyncId: cleanMetaValue(s.originalSyncId)
     })) : [];
@@ -900,10 +1054,16 @@ function applyColorVars(el, settings, presetOverride) {
 function applyProductivityBgVars(el, options = {}) {
   const productiveBg = normalizeProductiveBg(options.productiveBg);
   const unproductiveBg = normalizeUnproductiveBg(options.unproductiveBg);
+  // tsb-half-productivity-bg-v01024
+  const semiProductiveBg = normalizeSemiProductiveBg(options.semiProductiveBg);
   const productivePreset = PRODUCTIVITY_BG_PRESETS[productiveBg] || PRODUCTIVITY_BG_PRESETS.none;
   const unproductivePreset = UNPRODUCTIVE_BG_PRESETS[unproductiveBg] || UNPRODUCTIVE_BG_PRESETS.none;
+  // tsb-half-productivity-bg-v01024
+  const semiProductivePreset = SEMIPRODUCTIVE_BG_PRESETS[semiProductiveBg] || SEMIPRODUCTIVE_BG_PRESETS.none;
   el.toggleClass('tsb-productivity-bg-v01020', productiveBg !== 'none');
   el.toggleClass('tsb-unproductive-bg-v01020', unproductiveBg !== 'none');
+  // tsb-half-productivity-bg-v01024
+  el.toggleClass('tsb-semi-productive-bg-v01024', semiProductiveBg !== 'none');
   if (productivePreset.bg) el.style.setProperty('--tsb-productive-row-bg', productivePreset.bg);
   else el.style.removeProperty('--tsb-productive-row-bg');
   if (productivePreset.border) el.style.setProperty('--tsb-productive-row-border', productivePreset.border);
@@ -912,10 +1072,515 @@ function applyProductivityBgVars(el, options = {}) {
   else el.style.removeProperty('--tsb-unproductive-row-bg');
   if (unproductivePreset.border) el.style.setProperty('--tsb-unproductive-row-border', unproductivePreset.border);
   else el.style.removeProperty('--tsb-unproductive-row-border');
+  // tsb-half-productivity-bg-v01024
+  if (semiProductivePreset.bg) el.style.setProperty('--tsb-semi-productive-row-bg', semiProductivePreset.bg);
+  else el.style.removeProperty('--tsb-semi-productive-row-bg');
+  if (semiProductivePreset.border) el.style.setProperty('--tsb-semi-productive-row-border', semiProductivePreset.border);
+  else el.style.removeProperty('--tsb-semi-productive-row-border');
+}
+
+function isInteractiveScheduleControl(target) {
+  // tsb-safe-row-toggle-v01023
+  return !!(target && target.closest && target.closest([
+    'input',
+    'textarea',
+    'select',
+    'button',
+    'label',
+    'a',
+    '[contenteditable]',
+    '.tsb-task-panel',
+    '.tsb-task-editor-row',
+    '.tsb-task-editor-list',
+    '.tsb-task-editor-controls',
+    '.tsb-task-drag-handle',
+    '.tsb-row-ops',
+    '.tsb-mini-button',
+    '.tsb-icon-toggle',
+    '.tsb-row-field',
+    '.tsb-row-duration-group',
+    '.tsb-row-status-group'
+  ].join(',')));
 }
 
 function isInteractiveTarget(event) {
-  return !!(event && event.target && event.target.closest && event.target.closest('button,input,select,textarea,a'));
+  return isInteractiveScheduleControl(event && event.target);
+}
+
+function isRenderTaskToggleClickShield(target, toggleRoot) {
+  // tsb-render-task-toggle-click-shield-v01024
+  // tsb-render-delegated-click-shield-v01024
+  // tsb-render-visible-row-tap-zone-v01024
+  const eventTarget = target && target.nodeType === 3 ? target.parentElement : target;
+  if (!eventTarget || !eventTarget.closest) return false;
+
+  const ownerToggle = toggleRoot && toggleRoot.closest ? toggleRoot : null;
+  const closestToggle = eventTarget.closest('.tsb-render-toggle-owner-v01025, .tsb-render-view-task-toggle-v01024');
+  const panel = eventTarget.closest([
+    '.tsb-tasks',
+    '.tsb-task-children',
+    '.tsb-render-toggle-panel-v01025',
+    '.tsb-render-view-child-tasks-v01023'
+  ].join(','));
+  if (panel && closestToggle !== ownerToggle) return true;
+
+  const shield = eventTarget.closest([
+    'input',
+    'input[type="checkbox"]',
+    'textarea',
+    'select',
+    'button',
+    'label',
+    'a',
+    '[contenteditable]',
+    '[role="checkbox"]',
+    '.task-list-item-checkbox',
+    '.checkbox-container',
+    '.tsb-task-checkbox',
+    '.tsb-task input[type="checkbox"]',
+    '.tsb-task-panel',
+    '.tsb-task-editor-row',
+    '.tsb-task-editor-list',
+    '.tsb-task-editor-controls',
+    '.tsb-task-drag-handle',
+    '[draggable="true"]',
+    '.tsb-row-ops',
+    '.tsb-mini-button',
+    '.tsb-icon-toggle',
+  ].join(','));
+  return !!(shield && shield !== ownerToggle);
+}
+
+function getRenderDelegatedToggleOwner(target, container) {
+  // tsb-render-delegated-task-toggle-v01024
+  // tsb-render-toggle-owner-panel-pair-v01025
+  const eventTarget = target && target.nodeType === 3 ? target.parentElement : target;
+  if (!eventTarget || !eventTarget.closest || !container || !container.contains(eventTarget)) return null;
+  const owner = eventTarget.closest('.tsb-render-toggle-owner-v01025');
+  if (!owner || !container.contains(owner)) return null;
+  return getRenderDelegatedChildPanel(owner) ? owner : null;
+}
+
+function getRenderDelegatedChildPanel(owner) {
+  // tsb-render-toggle-owner-panel-pair-v01025
+  if (!owner || !owner.parentElement) return null;
+  const key = owner.getAttribute('data-tsb-render-toggle-key');
+  const root = owner.closest && owner.closest('.tsb-schedule');
+  if (key && root && root.querySelectorAll) {
+    const panels = Array.from(root.querySelectorAll('.tsb-render-toggle-panel-v01025'));
+    const pairedPanel = panels.find(panel => panel.getAttribute('data-tsb-render-toggle-panel-key') === key);
+    if (pairedPanel) return pairedPanel;
+  }
+  const panelSelector = '.tsb-render-toggle-panel-v01025, .tsb-render-task-collapse-state-v01024, .tsb-render-view-child-tasks-v01023, .tsb-tasks, .tsb-task-children';
+  return Array.from(owner.parentElement.children).find(child => child !== owner && child.matches && child.matches(panelSelector)) || null;
+}
+
+function expandRenderedDescendantTaskPanelsV01036(panel, expandedState) {
+  // tsb-v01036-render-open-all-descendants
+  // tsb-render-open-all-descendants-v01036
+  // tsb-render-open-all-nested-tasks-v01036
+  // tsb-render-open-all-expanded-state-v01036
+  // tsb-render-open-all-checkbox-safe-v01036
+  if (!panel || !panel.querySelectorAll) return;
+  const removeCollapsedClass = (el) => {
+    if (!el) return;
+    if (typeof el.removeClass === 'function') el.removeClass('is-collapsed');
+    else if (el.classList) el.classList.remove('is-collapsed');
+  };
+  const panelSelector = '.tsb-render-toggle-panel-v01025, .tsb-render-task-collapse-state-v01024, .tsb-render-view-child-tasks-v01023, .tsb-tasks, .tsb-task-children';
+  const panels = [panel].concat(Array.from(panel.querySelectorAll(panelSelector)));
+  panels.forEach((childPanel) => {
+    if (!childPanel) return;
+    removeCollapsedClass(childPanel);
+    const panelKey = childPanel.getAttribute && childPanel.getAttribute('data-tsb-render-toggle-panel-key');
+    if (panelKey && expandedState && typeof expandedState.set === 'function') expandedState.set(panelKey, true);
+  });
+
+  Array.from(panel.querySelectorAll('.tsb-render-toggle-owner-v01025')).forEach((owner) => {
+    removeCollapsedClass(owner);
+    owner.setAttribute('aria-expanded', 'true');
+    const key = owner.getAttribute('data-tsb-render-toggle-key');
+    if (key && expandedState && typeof expandedState.set === 'function') expandedState.set(key, true);
+    syncRenderTaskToggleButtonsV01026(owner, true);
+    syncRenderRowHitButtonsV01029(owner, true);
+    syncRenderNestedTaskHitButtonsV01031(owner, true);
+  });
+}
+
+function toggleRenderDelegatedChildPanel(owner, expandedState) {
+  // tsb-render-delegated-collapse-state-v01024
+  // tsb-render-toggle-owner-panel-pair-v01025
+  // tsb-render-open-all-on-parent-open-v01036
+  const panel = getRenderDelegatedChildPanel(owner);
+  if (!panel) return false;
+  const collapsed = !panel.hasClass('is-collapsed');
+  panel.toggleClass('is-collapsed', collapsed);
+  owner.toggleClass('is-collapsed', collapsed);
+  owner.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  const key = owner.getAttribute('data-tsb-render-toggle-key');
+  if (key && expandedState && typeof expandedState.set === 'function') expandedState.set(key, !collapsed);
+  syncRenderTaskToggleButtonsV01026(owner, !collapsed);
+  syncRenderRowHitButtonsV01029(owner, !collapsed);
+  syncRenderNestedTaskHitButtonsV01031(owner, !collapsed);
+  if (!collapsed) expandRenderedDescendantTaskPanelsV01036(panel, expandedState);
+  return true;
+}
+
+function updateRenderTaskToggleButtonV01026(button, expanded) {
+  // tsb-render-task-toggle-button-state-v01026
+  if (!button) return;
+  button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  button.setText(expanded ? '子タスク ▼' : '子タスク ▶');
+}
+
+function syncRenderTaskToggleButtonsV01026(owner, expanded) {
+  // tsb-render-task-toggle-button-state-v01026
+  const key = owner && owner.getAttribute && owner.getAttribute('data-tsb-render-toggle-key');
+  const root = owner && owner.closest && owner.closest('.tsb-schedule');
+  if (!key || !root || !root.querySelectorAll) return;
+  Array.from(root.querySelectorAll('.tsb-render-task-toggle-button-v01026')).forEach((button) => {
+    if (button.getAttribute('data-tsb-render-toggle-key') === key) updateRenderTaskToggleButtonV01026(button, expanded);
+  });
+}
+
+function updateRenderRowHitButtonV01029(button, expanded) {
+  // tsb-render-row-hit-button-state-v01029
+  if (!button) return;
+  button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+}
+
+function syncRenderRowHitButtonsV01029(owner, expanded) {
+  // tsb-render-row-hit-button-state-v01029
+  const key = owner && owner.getAttribute && owner.getAttribute('data-tsb-render-toggle-key');
+  const root = owner && owner.closest && owner.closest('.tsb-schedule');
+  if (!key || !root || !root.querySelectorAll) return;
+  Array.from(root.querySelectorAll('.tsb-render-row-hit-button-v01029')).forEach((button) => {
+    if (button.getAttribute('data-tsb-render-toggle-key') === key) updateRenderRowHitButtonV01029(button, expanded);
+  });
+}
+
+function updateRenderNestedTaskHitButtonV01031(button, expanded) {
+  // tsb-render-nested-task-hit-button-state-v01031
+  if (!button) return;
+  button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+}
+
+function syncRenderNestedTaskHitButtonsV01031(owner, expanded) {
+  // tsb-render-nested-task-hit-button-state-v01031
+  const key = owner && owner.getAttribute && owner.getAttribute('data-tsb-render-toggle-key');
+  const root = owner && owner.closest && owner.closest('.tsb-schedule');
+  if (!key || !root || !root.querySelectorAll) return;
+  Array.from(root.querySelectorAll('.tsb-render-nested-task-hit-button-v01031')).forEach((button) => {
+    if (button.getAttribute('data-tsb-render-toggle-key') === key) updateRenderNestedTaskHitButtonV01031(button, expanded);
+  });
+}
+
+function createRenderTaskToggleButtonV01026(parentEl, owner, expandedState, expanded, options = {}) {
+  // tsb-v01026-render-explicit-task-button
+  // tsb-render-task-toggle-button-direct-v01026
+  // tsb-render-task-toggle-button-hidden-v01030
+  if (!parentEl || !owner) return null;
+  const toggleFn = typeof options.toggleFn === 'function' ? options.toggleFn : () => toggleRenderDelegatedChildPanel(owner, expandedState);
+  const key = owner.getAttribute('data-tsb-render-toggle-key') || '';
+  const button = parentEl.createEl('button', {
+    cls: 'tsb-render-task-toggle-button-v01026 tsb-render-task-toggle-button-direct-v01026 tsb-v01026-render-explicit-task-button tsb-render-task-toggle-button-hidden-v01030'
+  });
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-tsb-render-toggle-key', key);
+  button.setAttribute('aria-label', '子タスクを開閉');
+  updateRenderTaskToggleButtonV01026(button, expanded);
+
+  let lastPointerToggleTime = 0;
+  const consume = (event) => {
+    if (!event) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+  };
+  const directToggle = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    const now = Date.now();
+    if (event.type === 'click' && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    consume(event);
+    if (toggleFn(event) && event.type === 'pointerup') lastPointerToggleTime = now;
+  };
+  button.addEventListener('pointerup', directToggle);
+  button.addEventListener('click', directToggle);
+  return button;
+}
+
+function createRenderRowHitButtonV01029(parentEl, owner, expandedState, expanded, options = {}) {
+  // tsb-v01029-full-row-hit-button
+  // tsb-render-row-hit-button-direct-v01029
+  // tsb-v01030-row-hit-button-polish
+  // tsb-render-row-hit-button-transparent-v01030
+  // tsb-render-row-hit-button-no-native-style-v01030
+  // tsb-render-row-hit-button-no-white-strip-v01030
+  if (!parentEl || !owner) return null;
+  const toggleFn = typeof options.toggleFn === 'function' ? options.toggleFn : () => toggleRenderDelegatedChildPanel(owner, expandedState);
+  const key = owner.getAttribute('data-tsb-render-toggle-key') || '';
+  const button = parentEl.createEl('button', {
+    cls: 'tsb-render-row-hit-button-v01029 tsb-render-row-hit-button-direct-v01029 tsb-v01029-full-row-hit-button tsb-render-row-hit-button-transparent-v01030 tsb-render-row-hit-button-no-native-style-v01030 tsb-render-row-hit-button-no-white-strip-v01030'
+  });
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-tsb-render-toggle-key', key);
+  button.setAttribute('aria-label', '子タスクを開閉');
+  button.setAttribute('tabindex', '-1');
+  updateRenderRowHitButtonV01029(button, expanded);
+
+  let lastPointerToggleTime = 0;
+  let lastKeyToggleTime = 0;
+  const consume = (event) => {
+    if (!event) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+  };
+  const directToggle = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    const now = Date.now();
+    if (event.type === 'click' && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    if (event.type === 'click' && lastKeyToggleTime && now - lastKeyToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    consume(event);
+    if (toggleFn(event) && event.type === 'pointerup') lastPointerToggleTime = now;
+  };
+  const keyToggle = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    consume(event);
+    if (toggleFn(event)) lastKeyToggleTime = Date.now();
+  };
+  button.addEventListener('pointerup', directToggle);
+  button.addEventListener('click', directToggle);
+  button.addEventListener('keydown', keyToggle);
+  return button;
+}
+
+function createRenderNestedTaskHitButtonV01031(parentEl, owner, expandedState, expanded, options = {}) {
+  // tsb-v01031-nested-task-hit-button
+  // tsb-render-nested-task-hit-button-direct-v01031
+  if (!parentEl || !owner) return null;
+  const toggleFn = typeof options.toggleFn === 'function' ? options.toggleFn : () => toggleRenderDelegatedChildPanel(owner, expandedState);
+  const key = owner.getAttribute('data-tsb-render-toggle-key') || '';
+  const button = parentEl.createEl('button', {
+    cls: 'tsb-render-nested-task-hit-button-v01031 tsb-render-nested-task-hit-button-direct-v01031 tsb-v01031-nested-task-hit-button'
+  });
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-tsb-render-toggle-key', key);
+  button.setAttribute('aria-label', '子タスクを開閉');
+  button.setAttribute('tabindex', '-1');
+  updateRenderNestedTaskHitButtonV01031(button, expanded);
+
+  let lastPointerToggleTime = 0;
+  let lastKeyToggleTime = 0;
+  const consume = (event) => {
+    if (!event) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+  };
+  const directToggle = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    const now = Date.now();
+    if (event.type === 'click' && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    if (event.type === 'click' && lastKeyToggleTime && now - lastKeyToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    consume(event);
+    if (toggleFn(event) && event.type === 'pointerup') lastPointerToggleTime = now;
+  };
+  const keyToggle = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    consume(event);
+    if (toggleFn(event)) lastKeyToggleTime = Date.now();
+  };
+  button.addEventListener('pointerup', directToggle);
+  button.addEventListener('click', directToggle);
+  button.addEventListener('keydown', keyToggle);
+  return button;
+}
+
+function bindRenderRowProxyToggleV01027(owner, button, options = {}) {
+  // tsb-v01027-row-proxy-button-toggle
+  // tsb-render-row-proxy-toggle-v01027
+  if (!owner || owner._tsbRenderRowProxyToggleV01027) return;
+  const expandedState = options.expandedState;
+  owner.addClass('tsb-render-row-proxy-toggle-v01027');
+  owner._tsbRenderRowProxyToggleV01027 = true;
+
+  let lastPointerToggleTime = 0;
+  let lastToggleTime = 0;
+  const consume = (event) => {
+    if (!event) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+  };
+  const isButtonTarget = (target) => {
+    // tsb-render-row-proxy-button-click-v01027
+    const eventTarget = target && target.nodeType === 3 ? target.parentElement : target;
+    if (!eventTarget || !eventTarget.closest) return false;
+    if (button && (eventTarget === button || (button.contains && button.contains(eventTarget)))) return true;
+    return !!eventTarget.closest('.tsb-render-task-toggle-button-v01026, .tsb-render-row-hit-button-v01029');
+  };
+  const shouldSkip = (event) => {
+    // tsb-render-row-proxy-click-shield-v01027
+    const eventTarget = event && event.target && event.target.nodeType === 3 ? event.target.parentElement : event && event.target;
+    if (!eventTarget || (owner.contains && !owner.contains(eventTarget))) return true;
+    if (isButtonTarget(eventTarget)) return true;
+    return isRenderTaskToggleClickShield(eventTarget, owner);
+  };
+  const proxyToggle = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    if (shouldSkip(event)) return;
+    const now = Date.now();
+    if (event.type === 'click' && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    if (now - lastToggleTime < 80) {
+      consume(event);
+      return;
+    }
+    consume(event);
+    if (toggleRenderDelegatedChildPanel(owner, expandedState)) {
+      if (event.type === 'pointerup') lastPointerToggleTime = now;
+      lastToggleTime = now;
+    }
+  };
+  const proxyKeyToggle = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (shouldSkip(event)) return;
+    consume(event);
+    toggleRenderDelegatedChildPanel(owner, expandedState);
+  };
+  owner.addEventListener('pointerup', proxyToggle);
+  owner.addEventListener('click', proxyToggle);
+  owner.addEventListener('keydown', proxyKeyToggle);
+}
+
+function bindRenderRowWrapProxyToggleV01028(rowWrap, owner, button, toggleFn, options = {}) {
+  // tsb-v01028-rowwrap-proxy-toggle
+  if (!rowWrap || !owner || rowWrap._tsbRenderRowWrapProxyToggleV01028) return;
+  rowWrap.addClass('tsb-render-rowwrap-proxy-v01028');
+  rowWrap.addClass('tsb-render-rowwrap-proxy-direct-v01028');
+  rowWrap._tsbRenderRowWrapProxyToggleV01028 = true;
+
+  let lastPointerToggleTime = 0;
+  let lastToggleTime = 0;
+  const consume = (event) => {
+    if (!event) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+  };
+  const isButtonTarget = (target) => {
+    const eventTarget = target && target.nodeType === 3 ? target.parentElement : target;
+    if (!eventTarget || !eventTarget.closest) return false;
+    if (button && (eventTarget === button || (button.contains && button.contains(eventTarget)))) return true;
+    return !!eventTarget.closest('.tsb-render-task-toggle-button-v01026, .tsb-render-row-hit-button-v01029');
+  };
+  const shouldSkip = (event) => {
+    // tsb-render-rowwrap-proxy-click-shield-v01028
+    const eventTarget = event && event.target && event.target.nodeType === 3 ? event.target.parentElement : event && event.target;
+    if (!eventTarget || (rowWrap.contains && !rowWrap.contains(eventTarget))) return true;
+    if (isButtonTarget(eventTarget)) return true;
+    return isRenderTaskToggleClickShield(eventTarget, owner);
+  };
+  const proxyToggle = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    if (shouldSkip(event)) return;
+    const now = Date.now();
+    if (event.type === 'click' && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    if (now - lastToggleTime < 80) {
+      consume(event);
+      return;
+    }
+    consume(event);
+    if (toggleFn(event)) {
+      if (event.type === 'pointerup') lastPointerToggleTime = now;
+      lastToggleTime = now;
+    }
+  };
+  rowWrap.addEventListener('pointerup', proxyToggle, true);
+  rowWrap.addEventListener('click', proxyToggle, true);
+}
+
+function attachRenderDelegatedTaskToggle(container, expandedState) {
+  // tsb-render-delegated-task-toggle-v01024
+  // tsb-render-delegated-tap-zone-v01024
+  // tsb-render-toggle-capture-v01025
+  if (!container) return;
+  if (container._tsbRenderDelegatedTaskToggleV01024) {
+    const old = container._tsbRenderDelegatedTaskToggleV01024;
+    container.removeEventListener('click', old.pointer);
+    container.removeEventListener('pointerup', old.pointer);
+    container.removeEventListener('keydown', old.key);
+    delete container._tsbRenderDelegatedTaskToggleV01024;
+  }
+  if (container._tsbRenderDelegatedTaskToggleV01025) {
+    const old = container._tsbRenderDelegatedTaskToggleV01025;
+    container.removeEventListener('click', old.pointer, true);
+    container.removeEventListener('pointerup', old.pointer, true);
+    container.removeEventListener('keydown', old.key, true);
+  }
+
+  let lastPointerToggleTime = 0;
+  let lastPointerKey = '';
+  let lastToggleTime = 0;
+  const consume = (event) => {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  };
+  const pointerHandler = (event) => {
+    if ((event.type === 'click' || event.type === 'pointerup') && event.button > 0) return;
+    const owner = getRenderDelegatedToggleOwner(event.target, container);
+    if (!owner || isRenderTaskToggleClickShield(event.target, owner)) return;
+    if (owner._tsbRenderRowProxyToggleV01027) return;
+    const key = owner.getAttribute('data-tsb-render-toggle-key') || '';
+    const now = Date.now();
+    if (event.type === 'click' && key && lastPointerKey === key && lastPointerToggleTime && now - lastPointerToggleTime < 700) {
+      consume(event);
+      return;
+    }
+    if (now - lastToggleTime < 80) {
+      consume(event);
+      return;
+    }
+    if (!toggleRenderDelegatedChildPanel(owner, expandedState)) return;
+    if (event.type === 'pointerup') {
+      lastPointerToggleTime = now;
+      lastPointerKey = key;
+    }
+    lastToggleTime = now;
+    consume(event);
+  };
+  const keyHandler = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const owner = getRenderDelegatedToggleOwner(event.target, container);
+    if (!owner || isRenderTaskToggleClickShield(event.target, owner)) return;
+    if (owner._tsbRenderRowProxyToggleV01027) return;
+    event.preventDefault();
+    if (toggleRenderDelegatedChildPanel(owner, expandedState)) consume(event);
+  };
+  container.addEventListener('click', pointerHandler, true);
+  container.addEventListener('pointerup', pointerHandler, true);
+  container.addEventListener('keydown', keyHandler, true);
+  container._tsbRenderDelegatedTaskToggleV01025 = { pointer: pointerHandler, key: keyHandler };
 }
 
 function normalizeDateBadgeWidths(container) {
@@ -936,11 +1601,30 @@ function normalizeDateBadgeWidths(container) {
 function renderSchedule(container, entries, settings, presetOverride, options = {}) {
   container.empty();
   container.addClass('tsb-schedule');
+  container.addClass('tsb-render-toggle-loaded-v01025');
+  container.addClass('tsb-render-task-toggle-button-loaded-v01026');
+  container.addClass('tsb-render-row-proxy-loaded-v01027');
+  container.addClass('tsb-render-rowwrap-proxy-loaded-v01028');
+  container.addClass('tsb-render-row-hit-button-loaded-v01029');
+  container.addClass('tsb-render-row-hit-button-polish-loaded-v01030');
+  container.addClass('tsb-render-nested-task-hit-button-loaded-v01031');
+  container.addClass('tsb-render-open-all-descendants-v01036');
+  container.addClass('tsb-v01033-sp-width-compact-hardening');
+  container.addClass('tsb-sp-render-width-contain-v01033');
+  container.addClass('tsb-sp-render-no-horizontal-overflow-v01033');
+  container.addClass('tsb-v01034-render-compact-counts-font-settings');
+  container.addClass('tsb-render-hide-allday-label-v01034');
+  container.addClass('tsb-render-marker-align-v01034');
+  const showLeftDatePill = options.showLeftDatePill !== false;
+  // tsb-left-date-pill-render-hide-v01040
+  // tsb-left-date-pill-mobile-safe-v01040
+  container.toggleClass('tsb-hide-left-date-pill-v01040', !showLeftDatePill);
   const mobileLayout = isMobileLayout(container);
   container.toggleClass('tsb-mobile-reopen-fix-v01016', mobileLayout);
   container.toggleClass('tsb-compact', !!settings.compact);
   applyColorVars(container, settings, presetOverride);
   applyProductivityBgVars(container, options);
+  applyRenderFontSizeVars(container, settings);
   if (!options.disableMobileBlockWidth) applyMobileBlockWidthVars(container, settings);
   const expandedState = options.expandedState || new Map();
   const collapsedState = options.collapsedState || new Map();
@@ -973,10 +1657,14 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   }
 
   const valid = (entries || []).map(normalizeEntry).filter(e => e.allDay || normalizeTime(e.time) || String(e.content || '').trim() || (e.tasks || []).length);
-  const productiveMinutes = valid.reduce((sum, entry) => sum + (!entry.allDay && entry.productive ? durationToMinutes(entry.duration) : 0), 0);
-  const unproductiveMinutes = valid.reduce((sum, entry) => sum + (!entry.allDay && entry.unproductive ? durationToMinutes(entry.duration) : 0), 0);
+  // tsb-half-productivity-totals-v01024
+  // tsb-render-header-totals-restore-v01032
+  const headerTotals = calculateScheduleHeaderTotals(valid);
+  // tsb-v01039-header-hide-actual
+  // tsb-render-header-hide-actual-v01039
+  const hasHeaderTotals = headerTotals.productive > 0 || headerTotals.semiProductive > 0 || headerTotals.unproductive > 0;
 
-  if (options.showHeader || productiveMinutes > 0 || unproductiveMinutes > 0) {
+  if (options.showHeader || hasHeaderTotals) {
     const header = container.createDiv({ cls: 'tsb-header' });
     header.setAttribute('role', 'button');
     header.setAttribute('title', 'クリックで折りたたみ');
@@ -989,12 +1677,15 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     if (options.showHeader) {
       header.createSpan({ cls: 'tsb-header-title', text: cleanMetaValue(options.title) || 'スケジュール' });
     }
-    if (productiveMinutes > 0 || unproductiveMinutes > 0) {
-      const summary = header.createDiv({ cls: 'tsb-summary-lines' });
-      const productiveLabel = options.planned ? '生産予定時間' : '生産時間';
-      const unproductiveLabel = options.planned ? '非生産予定時間' : '非生産時間';
-      if (productiveMinutes > 0) summary.createSpan({ cls: 'tsb-work-summary', text: `${productiveLabel} ${minutesToHHMM(productiveMinutes)}` });
-      if (unproductiveMinutes > 0) summary.createSpan({ cls: 'tsb-work-summary', text: `${unproductiveLabel} ${minutesToHHMM(unproductiveMinutes)}` });
+    if (hasHeaderTotals) {
+      const summary = header.createDiv({ cls: 'tsb-summary-lines tsb-render-header-totals-restore-v01032 tsb-render-header-productivity-totals-v01032 tsb-render-header-no-actual-display-v01039 tsb-render-header-keep-productivity-only-v01039' });
+      const productiveLabel = options.planned ? '生産予定' : '生産';
+      const semiProductiveLabel = options.planned ? '半生産予定' : '半生産';
+      const unproductiveLabel = options.planned ? '非生産予定' : '非生産';
+      // tsb-render-header-hide-planned-total-v01038
+      summary.createSpan({ cls: 'tsb-work-summary', text: `${productiveLabel} ${minutesToHHMM(headerTotals.productive)}` });
+      summary.createSpan({ cls: 'tsb-work-summary', text: `${semiProductiveLabel} ${minutesToHHMM(headerTotals.semiProductive)}` });
+      summary.createSpan({ cls: 'tsb-work-summary', text: `${unproductiveLabel} ${minutesToHHMM(headerTotals.unproductive)}` });
     }
   }
 
@@ -1002,6 +1693,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
 
   if (!valid.length) {
     const empty = body.createDiv({ cls: 'tsb-empty', text: 'No schedule items yet.' });
+    attachRenderDelegatedTaskToggle(container, expandedState);
     return empty;
   }
 
@@ -1017,8 +1709,10 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     const priority = ['!!!', '!!', '!'].includes(String(entry.priority || '').trim()) ? String(entry.priority).trim() : '';
     const rowWrap = body.createDiv({ cls: 'tsb-row-wrap' });
     entry = normalizeEntry(entry);
-    const row = rowWrap.createDiv({ cls: `tsb-row ${entry.allDay ? 'tsb-all-day-row' : ''} ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.productive ? 'tsb-work-row' : ''} ${entry.unproductive ? 'tsb-unproductive-row' : ''}` });
-    if ((settings.showDateBadge || entry.allDay) && entry.date) {
+    // tsb-half-productivity-render-v01024
+    // tsb-half-productivity-bg-v01024
+    const row = rowWrap.createDiv({ cls: `tsb-row ${entry.allDay ? 'tsb-all-day-row' : ''} ${priority ? `tsb-priority-${priority.length}` : ''} ${entry.productive ? 'tsb-work-row' : ''} ${entry.semiProductive ? 'tsb-half-productive-row' : ''} ${entry.unproductive ? 'tsb-unproductive-row' : ''}` });
+    if (showLeftDatePill && (settings.showDateBadge || entry.allDay) && entry.date) {
       row.createSpan({ cls: `tsb-date-badge ${options.relativeDate ? 'tsb-relative-date' : ''}`, text: options.relativeDate ? relativeDateLabel(entry.date) : isoToDay(entry.date) });
     }
     if (!entry.allDay) {
@@ -1027,14 +1721,15 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     }
     const allTasks = entry.tasks || [];
     const taskSortMode = normalizeTaskSortMode(options.taskSort);
-    const visibleTasks = sortTasksForDisplay(allTasks, false, taskSortMode).filter(task => task.text);
+    const visibleTasks = sortTasksForDisplay(allTasks, false, taskSortMode).filter(task => hasRenderableTask(task, false));
+    const remainingTaskCount = countRemainingTasks(allTasks);
     row.createSpan({ cls: `tsb-task-marker ${visibleTasks.length ? 'has-tasks' : 'no-tasks'}`, text: visibleTasks.length ? '●' : '○' });
     row.createSpan({ cls: 'tsb-content', text: String(entry.content || '予定').trim() });
     const meta = row.createDiv({ cls: 'tsb-right-meta' });
-    if (entry.allDay) {
-      meta.createSpan({ cls: 'tsb-all-day-badge', text: '終日' });
-    } else {
+    if (!entry.allDay) {
+      // tsb-half-productivity-render-v01024
       if (entry.productive) meta.createSpan({ cls: 'tsb-work-badge', text: '生産' });
+      if (entry.semiProductive) meta.createSpan({ cls: 'tsb-half-productive-badge', text: '半生産' });
       if (entry.unproductive) meta.createSpan({ cls: 'tsb-unproductive-badge', text: '非生産' });
       if (priority) {
         meta.createSpan({ cls: `tsb-priority-badge tsb-priority-badge-${priority.length}`, text: priority });
@@ -1043,26 +1738,42 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
         meta.createSpan({ cls: 'tsb-duration-badge', text: normalizeDuration(entry.duration) });
       }
     }
+    // tsb-render-hide-allday-label-v01034
+    if (remainingTaskCount > 0) {
+      meta.createSpan({ cls: 'tsb-render-remaining-task-count-v01034', text: String(remainingTaskCount) });
+    }
 
     if (visibleTasks.length) {
       row.addClass('tsb-has-tasks');
+      // tsb-render-view-task-toggle-v01024
+      row.addClass('tsb-render-view-task-toggle-v01024');
+      row.addClass('tsb-render-toggle-owner-v01025');
+      row.setAttribute('role', 'button');
+      row.setAttribute('tabindex', '0');
+
       const entryKey = `${blockKey || 'block'}:${entryIndex}`;
       const startExpanded = !!expandedState.get(entryKey);
-      const tasksEl = rowWrap.createDiv({ cls: `tsb-tasks ${startExpanded ? '' : 'is-collapsed'}` });
-      const toggleTasks = () => {
-        const collapsed = !tasksEl.hasClass('is-collapsed');
-        tasksEl.toggleClass('is-collapsed', collapsed);
-        expandedState.set(entryKey, !collapsed);
-      };
-      row.onclick = (event) => {
-        if (isInteractiveTarget(event)) return;
-        toggleTasks();
-      };
+      row.setAttribute('aria-expanded', startExpanded ? 'true' : 'false');
+      row.setAttribute('data-tsb-render-toggle-key', entryKey);
+      row.toggleClass('is-collapsed', !startExpanded);
+      const toggleChildTasks = () => toggleRenderDelegatedChildPanel(row, expandedState);
+      const rowToggleButton = createRenderTaskToggleButtonV01026(meta, row, expandedState, startExpanded, { toggleFn: toggleChildTasks });
+      createRenderRowHitButtonV01029(row, row, expandedState, startExpanded, { toggleFn: toggleChildTasks });
+      bindRenderRowProxyToggleV01027(row, rowToggleButton, { expandedState });
+      bindRenderRowWrapProxyToggleV01028(rowWrap, row, rowToggleButton, toggleChildTasks, { expandedState });
+
+      // tsb-render-task-collapse-state-v01024
+      const tasksEl = rowWrap.createDiv({ cls: `tsb-tasks tsb-render-toggle-panel-v01025 tsb-render-view-child-tasks-v01023 tsb-rendered-task-display-restore-v01023 tsb-render-task-collapse-state-v01024 ${startExpanded ? '' : 'is-collapsed'}` });
+      tasksEl.setAttribute('data-tsb-render-toggle-panel-key', entryKey);
+      // tsb-render-view-tap-toggle-v01024
+      // handled by tsb-render-delegated-task-toggle-v01024 on the schedule container.
+
       const renderTaskRows = (taskList, level, parentPath, parentEl) => {
-        sortTasksForDisplay(taskList, false, taskSortMode).filter(task => task.text).forEach((task) => {
+        sortTasksForDisplay(taskList, false, taskSortMode).filter(task => hasRenderableTask(task, false)).forEach((task) => {
           const originalIndex = taskList.indexOf(task);
           const taskPath = [...parentPath, originalIndex];
-          const hasChildren = (task.children || []).some(child => child && child.text && !(child.done && normalizeTaskBehavior(child.behavior) === 'hidden'));
+          const hasChildren = (task.children || []).some(child => hasRenderableTask(child, false));
+          const taskToggleKey = `${entryKey}:task:${taskPath.join('.')}:${escapeTaskText(task.text)}`;
           const taskNode = parentEl.createDiv({ cls: 'tsb-task-node' });
           const taskRow = taskNode.createDiv({ cls: `tsb-task ${task.done ? 'is-done' : ''} ${task.behavior === 'fixed' || task.pinned ? 'is-fixed' : ''} ${hasChildren ? 'tsb-task-has-children' : ''}` });
           taskRow.style.setProperty('--tsb-task-level', String(level - 1));
@@ -1074,25 +1785,37 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
             event.stopPropagation();
             if (typeof options.onTaskToggle === 'function') {
               expandedState.set(entryKey, true);
-              if ((task.children || []).length) expandedState.set(`${entryKey}:task:${escapeTaskText(task.text)}`, true);
+              if ((task.children || []).length) expandedState.set(taskToggleKey, true);
               options.onTaskToggle(entryIndex, taskPath, !!cb.checked);
             }
           };
           const taskPriority = normalizeTaskPriority(task.priority);
           if (taskPriority) taskRow.createSpan({ cls: `tsb-task-priority-badge tsb-task-priority-${taskPriority.length}`, text: taskPriority });
-          taskRow.createSpan({ cls: 'tsb-task-text', text: task.text });
+          if (task.text) taskRow.createSpan({ cls: 'tsb-task-text', text: task.text });
           if (task.pinned) taskRow.createSpan({ cls: 'tsb-task-tag', text: '固定' });
-          if (task.behavior === 'hidden') taskRow.createSpan({ cls: 'tsb-task-tag', text: '非表示' });
+          // tsb-render-hide-task-hidden-badge-v01037
+          // tsb-render-no-hidden-task-label-v01037
           if (hasChildren) {
-            const childKey = `${entryKey}:task:${escapeTaskText(task.text)}`;
+            const childKey = taskToggleKey;
             const childExpanded = !!expandedState.get(childKey);
-            taskRow.onclick = (event) => {
-              if (isInteractiveTarget(event)) return;
-              const collapsed = !childrenEl.hasClass('is-collapsed');
-              childrenEl.toggleClass('is-collapsed', collapsed);
-              expandedState.set(childKey, !collapsed);
-            };
-            const childrenEl = taskNode.createDiv({ cls: `tsb-task-children ${childExpanded ? '' : 'is-collapsed'}` });
+            // tsb-render-view-task-toggle-v01024
+            taskRow.addClass('tsb-render-view-task-toggle-v01024');
+            taskRow.addClass('tsb-render-toggle-owner-v01025');
+            taskRow.setAttribute('role', 'button');
+            taskRow.setAttribute('tabindex', '0');
+            taskRow.setAttribute('aria-expanded', childExpanded ? 'true' : 'false');
+            taskRow.setAttribute('data-tsb-render-toggle-key', childKey);
+            taskRow.toggleClass('is-collapsed', !childExpanded);
+            const toggleNestedChildTasks = () => toggleRenderDelegatedChildPanel(taskRow, expandedState);
+            const taskToggleButton = createRenderTaskToggleButtonV01026(taskRow, taskRow, expandedState, childExpanded, { toggleFn: toggleNestedChildTasks });
+            createRenderNestedTaskHitButtonV01031(taskRow, taskRow, expandedState, childExpanded, { toggleFn: toggleNestedChildTasks });
+            bindRenderRowProxyToggleV01027(taskRow, taskToggleButton, { expandedState });
+            // tsb-render-view-tap-toggle-v01024
+            // handled by tsb-render-delegated-task-toggle-v01024 on the schedule container.
+
+            // tsb-render-task-collapse-state-v01024
+            const childrenEl = taskNode.createDiv({ cls: `tsb-task-children tsb-render-toggle-panel-v01025 tsb-render-view-child-tasks-v01023 tsb-render-task-collapse-state-v01024 ${childExpanded ? '' : 'is-collapsed'}` });
+            childrenEl.setAttribute('data-tsb-render-toggle-panel-key', childKey);
             renderTaskRows(task.children, level + 1, taskPath, childrenEl);
           }
         });
@@ -1100,6 +1823,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
       renderTaskRows(allTasks, 1, [], tasksEl);
     }
   });
+  attachRenderDelegatedTaskToggle(container, expandedState);
   normalizeDateBadgeWidths(container);
 }
 
@@ -1148,11 +1872,19 @@ function collectDiffTotalsFromMarkdown(markdown, date) {
           if (toIsoDate(e.date) !== date) return;
           if (e.allDay) return;
           const minutes = durationToMinutes(e.duration);
+          // tsb-half-productivity-totals-v01024
           if (e.productive) {
             if (parsed.planned) totals.plannedProductive += minutes;
             else totals.actualProductive += minutes;
-          }
-          if (e.unproductive) {
+          } else if (e.semiProductive) {
+            if (parsed.planned) {
+              totals.plannedProductive += minutes * 0.5;
+              totals.plannedUnproductive += minutes * 0.5;
+            } else {
+              totals.actualProductive += minutes * 0.5;
+              totals.actualUnproductive += minutes * 0.5;
+            }
+          } else if (e.unproductive) {
             if (parsed.planned) totals.plannedUnproductive += minutes;
             else totals.actualUnproductive += minutes;
           }
@@ -1365,19 +2097,23 @@ class TimeScheduleBuilderModal extends Modal {
     this.mode = preferredMode || (this.currentBlock ? 'edit' : 'new');
     const parsed = this.mode === 'edit' && this.currentBlock ? parseBlock(this.currentBlock.source) : null;
     this.entries = parsed ? parsed.entries : this.defaultEntries();
-    this.headerEnabled = parsed ? !!parsed.showHeader : false;
-    this.headerTitle = parsed ? cleanMetaValue(parsed.title) : '';
+    this.headerEnabled = parsed ? !!parsed.showHeader : !!plugin.settings.defaultShowHeader;
+    this.headerTitle = parsed ? cleanMetaValue(parsed.title) : cleanMetaValue(plugin.settings.defaultHeaderTitle);
     this.syncId = parsed ? cleanMetaValue(parsed.syncId) : '';
-    this.plannedMode = parsed ? !!parsed.planned : false;
-    this.relativeDateMode = parsed ? !!parsed.relativeDate : false;
-    this.taskSortMode = parsed ? normalizeTaskSortMode(parsed.taskSort) : 'manual';
+    this.plannedMode = parsed ? !!parsed.planned : !!plugin.settings.defaultPlannedMode;
+    this.relativeDateMode = parsed ? !!parsed.relativeDate : !!plugin.settings.defaultRelativeDateMode;
+    // tsb-left-date-pill-default-visible-v01040
+    this.showLeftDatePill = parsed ? parsed.showLeftDatePill !== false : true;
+    this.taskSortMode = parsed ? normalizeTaskSortMode(parsed.taskSort) : normalizeTaskSortMode(plugin.settings.defaultTaskSortMode);
     this.previewPreset = parsed && parsed.preset ? parsed.preset : (plugin.settings.preset || 'softBlue');
-    this.productiveBg = parsed ? normalizeProductiveBg(parsed.productiveBg) : 'none';
-    this.unproductiveBg = parsed ? normalizeUnproductiveBg(parsed.unproductiveBg) : 'none';
+    this.productiveBg = parsed ? normalizeProductiveBg(parsed.productiveBg) : normalizeProductiveBg(plugin.settings.defaultProductiveBg);
+    // tsb-half-productivity-bg-v01024
+    this.semiProductiveBg = parsed ? normalizeSemiProductiveBg(parsed.semiProductiveBg) : normalizeSemiProductiveBg(plugin.settings.defaultSemiProductiveBg);
+    this.unproductiveBg = parsed ? normalizeUnproductiveBg(parsed.unproductiveBg) : normalizeUnproductiveBg(plugin.settings.defaultUnproductiveBg);
     this.simpleTimeMode = !!plugin.settings.simpleTimeMode;
     this.followTimeMode = !!plugin.settings.followTimeMode;
-    this.taskFilterIncomplete = true;
-    this.taskFilterCompleted = false;
+    this.taskFilterIncomplete = plugin.settings.taskFilterIncomplete !== false;
+    this.taskFilterCompleted = plugin.settings.taskFilterCompleted !== false;
     this.isComposingText = false;
     this.autosaveTimer = null;
     this.autosaveInFlight = false;
@@ -1386,6 +2122,7 @@ class TimeScheduleBuilderModal extends Modal {
     this.previewCollapsed = isMobileLayout();
     this.mobileDetailOpen = false;
     this.mobileExpandedRowIndex = 0;
+    this.desktopTaskPanelOpenState = new Map();
   }
 
   createMobileDensityControl(toolbar, rootEl) {
@@ -1532,10 +2269,35 @@ class TimeScheduleBuilderModal extends Modal {
   }
 
   getCompletionFilter() {
+    // tsb-completion-filter-default-both-v01023
     const showIncomplete = this.taskFilterIncomplete !== false;
-    const showCompleted = !!this.taskFilterCompleted;
+    const showCompleted = this.taskFilterCompleted !== false;
     if (!showIncomplete && !showCompleted) return { showIncomplete: true, showCompleted: true };
     return { showIncomplete, showCompleted };
+  }
+
+  async persistHeaderDisplaySettings() {
+    // tsb-header-settings-autosave-v01023 / tsb-header-settings-persist-v01023
+    this.plugin.settings.preset = this.previewPreset;
+    this.plugin.settings.defaultShowHeader = !!this.headerEnabled;
+    this.plugin.settings.defaultHeaderTitle = cleanMetaValue(this.headerTitle);
+    this.plugin.settings.defaultPlannedMode = !!this.plannedMode;
+    this.plugin.settings.defaultRelativeDateMode = !!this.relativeDateMode;
+    this.plugin.settings.defaultProductiveBg = normalizeProductiveBg(this.productiveBg);
+    // tsb-half-productivity-bg-v01024
+    this.plugin.settings.defaultSemiProductiveBg = normalizeSemiProductiveBg(this.semiProductiveBg);
+    this.plugin.settings.defaultUnproductiveBg = normalizeUnproductiveBg(this.unproductiveBg);
+    this.plugin.settings.defaultTaskSortMode = normalizeTaskSortMode(this.taskSortMode);
+    await this.plugin.saveSettings();
+    await this.autosaveSchedule();
+  }
+
+  async persistCompletionFilterSettings() {
+    // tsb-completion-filter-autosave-v01023
+    const filter = this.getCompletionFilter();
+    this.plugin.settings.taskFilterIncomplete = filter.showIncomplete;
+    this.plugin.settings.taskFilterCompleted = filter.showCompleted;
+    await this.plugin.saveSettings();
   }
 
   toggleCompletionFilter(kind) {
@@ -1546,6 +2308,7 @@ class TimeScheduleBuilderModal extends Modal {
       this.taskFilterIncomplete = true;
       this.taskFilterCompleted = true;
     }
+    this.persistCompletionFilterSettings();
     this.render();
   }
 
@@ -1638,11 +2401,12 @@ class TimeScheduleBuilderModal extends Modal {
   render() {
     const { contentEl } = this;
     contentEl.empty();
+    this.previewEl = null;
     contentEl.addClass('tsb-builder-modal');
     const mobileMode = isMobileLayout(contentEl);
     this.modalEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
     contentEl.toggleClass('tsb-builder-mobile-mode', mobileMode);
-    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014 tsb-mobile-reopen-fix-v01016 tsb-mobile-bottom-sheet-v01016-root' : 'tsb-editor-layout-v01021-root'}` });
+    const rootEl = contentEl.createDiv({ cls: `tsb-builder-scroll-body tsb-compact-density-v01022 tsb-editor-ui-stability-v01023 tsb-preview-removed-v01023 tsb-modal-stable-height-v01023 tsb-v01032-mobile-editor-compact-totals tsb-v01033-sp-width-compact-hardening tsb-v01037-sp-productivity-row-hide-task-badge ${mobileMode ? 'tsb-builder-mobile-body tsb-card-editor-scroll tsb-mobile-density-v0109 tsb-mobile-readability-v01010 tsb-mobile-header-meta-v01011 tsb-mobile-controls-restore-v01012 tsb-mobile-density-setting-v01013 tsb-mobile-inline-density-v01014 tsb-mobile-reopen-fix-v01016 tsb-mobile-bottom-sheet-v01016-root tsb-mobile-editor-no-horizontal-scroll-v01032 tsb-mobile-editor-scrollable-v01032 tsb-mobile-editor-compact-productivity-row-v01032 tsb-sp-editor-no-horizontal-overflow-v01033 tsb-sp-editor-compact-card-v01033 tsb-sp-editor-compact-productivity-v01033 tsb-sp-editor-compact-child-tasks-v01033 tsb-sp-editor-scroll-safe-v01033 tsb-sp-editor-productivity-one-row-v01037' : 'tsb-editor-layout-v01021-root tsb-layout-width-repair-v01022 tsb-v01035-pc-editor-compact-child-panel tsb-pc-editor-child-panel-open-default-v01035 tsb-pc-editor-closed-card-one-line-v01035 tsb-pc-editor-checkbox-align-v01035 tsb-pc-editor-compact-toolbar-row-v01035 tsb-pc-editor-productivity-inline-v01035 tsb-pc-editor-task-order-inline-v01035'}` });
     if (mobileMode) applyMobilePopupAppearanceVars(rootEl, this.plugin.settings);
 
     rootEl.createEl('h2', { text: mobileMode ? 'Edit time schedule' : (this.mode === 'edit' ? 'Edit time schedule' : 'Create time schedule') });
@@ -1669,6 +2433,20 @@ class TimeScheduleBuilderModal extends Modal {
           return;
         }
         this.restoreSnapshot(snapshot);
+      };
+      const deleteBtn = snapshotBar.createEl('button', { text: '削除', cls: 'tsb-mini-button tsb-danger tsb-saved-state-delete-v01023' });
+      deleteBtn.type = 'button';
+      deleteBtn.disabled = !snapshots.length;
+      deleteBtn.onclick = async () => {
+        const snapshot = this.plugin.getScheduleSnapshots().find(s => s.snapshotId === snapshotSelect.value);
+        if (!snapshot) {
+          new Notice('削除する保存状態を選択してください。');
+          return;
+        }
+        if (!confirm(`保存状態「${snapshot.label}」を削除しますか？`)) return;
+        await this.plugin.deleteScheduleSnapshot(snapshot.snapshotId);
+        new Notice('保存状態を削除しました。');
+        this.render();
       };
     };
     if (mobileMode) createSnapshotBar();
@@ -1723,21 +2501,27 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncId = cleanMetaValue(parsed.syncId);
         this.plannedMode = !!parsed.planned;
         this.relativeDateMode = !!parsed.relativeDate;
+        this.showLeftDatePill = parsed.showLeftDatePill !== false;
         this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
         this.productiveBg = normalizeProductiveBg(parsed.productiveBg);
+        // tsb-half-productivity-bg-v01024
+        this.semiProductiveBg = normalizeSemiProductiveBg(parsed.semiProductiveBg);
         this.unproductiveBg = normalizeUnproductiveBg(parsed.unproductiveBg);
       } else {
         this.entries = this.defaultEntries();
-        this.headerEnabled = false;
-        this.headerTitle = '';
+        this.headerEnabled = !!this.plugin.settings.defaultShowHeader;
+        this.headerTitle = cleanMetaValue(this.plugin.settings.defaultHeaderTitle);
         this.syncId = '';
-        this.plannedMode = false;
-        this.relativeDateMode = false;
-        this.taskSortMode = 'manual';
+        this.plannedMode = !!this.plugin.settings.defaultPlannedMode;
+        this.relativeDateMode = !!this.plugin.settings.defaultRelativeDateMode;
+        this.showLeftDatePill = true;
+        this.taskSortMode = normalizeTaskSortMode(this.plugin.settings.defaultTaskSortMode);
         this.previewPreset = this.plugin.settings.preset || 'softBlue';
-        this.productiveBg = 'none';
-        this.unproductiveBg = 'none';
+        this.productiveBg = normalizeProductiveBg(this.plugin.settings.defaultProductiveBg);
+        // tsb-half-productivity-bg-v01024
+        this.semiProductiveBg = normalizeSemiProductiveBg(this.plugin.settings.defaultSemiProductiveBg);
+        this.unproductiveBg = normalizeUnproductiveBg(this.plugin.settings.defaultUnproductiveBg);
       }
       this.render();
     };
@@ -1759,9 +2543,12 @@ class TimeScheduleBuilderModal extends Modal {
         this.syncId = cleanMetaValue(parsed.syncId);
         this.plannedMode = !!parsed.planned;
         this.relativeDateMode = !!parsed.relativeDate;
+        this.showLeftDatePill = parsed.showLeftDatePill !== false;
         this.taskSortMode = normalizeTaskSortMode(parsed.taskSort);
         this.previewPreset = parsed.preset || this.previewPreset;
         this.productiveBg = normalizeProductiveBg(parsed.productiveBg);
+        // tsb-half-productivity-bg-v01024
+        this.semiProductiveBg = normalizeSemiProductiveBg(parsed.semiProductiveBg);
         this.unproductiveBg = normalizeUnproductiveBg(parsed.unproductiveBg);
         this.render();
       };
@@ -1777,9 +2564,11 @@ class TimeScheduleBuilderModal extends Modal {
     presetSelect.onchange = () => {
       this.previewPreset = presetSelect.value;
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
 
-    const productiveBgWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
+    const bgRow = toolbar.createDiv({ cls: `tsb-bg-row-align-v01023 ${mobileMode ? '' : 'tsb-pc-editor-compact-toolbar-row-v01035'}` });
+    const productiveBgWrap = bgRow.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
     productiveBgWrap.createEl('label', { text: '生産背景' });
     const productiveBgSelect = productiveBgWrap.createEl('select');
     Object.entries(PRODUCTIVITY_BG_PRESETS).forEach(([key, preset]) => {
@@ -1789,9 +2578,24 @@ class TimeScheduleBuilderModal extends Modal {
     productiveBgSelect.onchange = () => {
       this.productiveBg = normalizeProductiveBg(productiveBgSelect.value);
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
 
-    const unproductiveBgWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
+    // tsb-half-productivity-bg-v01024
+    const semiProductiveBgWrap = bgRow.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
+    semiProductiveBgWrap.createEl('label', { text: '半生産背景' });
+    const semiProductiveBgSelect = semiProductiveBgWrap.createEl('select');
+    Object.entries(SEMIPRODUCTIVE_BG_PRESETS).forEach(([key, preset]) => {
+      const opt = semiProductiveBgSelect.createEl('option', { text: preset.label, value: key });
+      if (key === this.semiProductiveBg) opt.selected = true;
+    });
+    semiProductiveBgSelect.onchange = () => {
+      this.semiProductiveBg = normalizeSemiProductiveBg(semiProductiveBgSelect.value);
+      this.updatePreview();
+      this.persistHeaderDisplaySettings();
+    };
+
+    const unproductiveBgWrap = bgRow.createDiv({ cls: 'tsb-field-inline tsb-bg-preset-v01020' });
     unproductiveBgWrap.createEl('label', { text: '非生産背景' });
     const unproductiveBgSelect = unproductiveBgWrap.createEl('select');
     Object.entries(UNPRODUCTIVE_BG_PRESETS).forEach(([key, preset]) => {
@@ -1801,6 +2605,7 @@ class TimeScheduleBuilderModal extends Modal {
     unproductiveBgSelect.onchange = () => {
       this.unproductiveBg = normalizeUnproductiveBg(unproductiveBgSelect.value);
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
 
     const headerWrap = toolbar.createDiv({ cls: 'tsb-header-controls' });
@@ -1817,10 +2622,19 @@ class TimeScheduleBuilderModal extends Modal {
       titleInput.disabled = !this.headerEnabled;
       this.headerTitle = titleInput.value || '';
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
     titleInput.addEventListener('input', () => {
       this.headerTitle = titleInput.value || '';
       this.updatePreview();
+    });
+    titleInput.addEventListener('change', () => {
+      this.headerTitle = titleInput.value || '';
+      this.persistHeaderDisplaySettings();
+    });
+    titleInput.addEventListener('blur', () => {
+      this.headerTitle = titleInput.value || '';
+      this.persistHeaderDisplaySettings();
     });
     this.headerToggleInput = headerToggle;
     this.headerTitleInput = titleInput;
@@ -1833,9 +2647,17 @@ class TimeScheduleBuilderModal extends Modal {
       this.syncId = cleanMetaValue(syncInput.value);
       this.updatePreview();
     });
+    syncInput.addEventListener('change', () => {
+      this.syncId = cleanMetaValue(syncInput.value);
+      this.persistHeaderDisplaySettings();
+    });
+    syncInput.addEventListener('blur', () => {
+      this.syncId = cleanMetaValue(syncInput.value);
+      this.persistHeaderDisplaySettings();
+    });
     this.syncIdInput = syncInput;
 
-    const iconToggles = toolbar.createDiv({ cls: 'tsb-icon-toggles' });
+    const iconToggles = toolbar.createDiv({ cls: `tsb-icon-toggles ${mobileMode ? '' : 'tsb-pc-editor-compact-toolbar-row-v01035'}` });
     const simpleTimeBtn = iconToggles.createEl('button', { text: '⏱', cls: `tsb-icon-toggle ${this.simpleTimeMode ? 'is-active' : ''}` });
     simpleTimeBtn.setAttribute('title', '簡易時間設定: 分を00/15/30/45から選ぶ');
     simpleTimeBtn.onclick = async () => {
@@ -1863,6 +2685,7 @@ class TimeScheduleBuilderModal extends Modal {
       this.plannedMode = !this.plannedMode;
       plannedBtn.toggleClass('is-active', this.plannedMode);
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
     const relativeDateBtn = iconToggles.createEl('button', { text: '相対', cls: `tsb-icon-toggle ${this.relativeDateMode ? 'is-active' : ''}` });
     relativeDateBtn.type = 'button';
@@ -1872,10 +2695,25 @@ class TimeScheduleBuilderModal extends Modal {
       this.relativeDateMode = !this.relativeDateMode;
       relativeDateBtn.toggleClass('is-active', this.relativeDateMode);
       this.updatePreview();
+      this.persistHeaderDisplaySettings();
+    };
+    const leftDatePillBtn = iconToggles.createEl('button', { text: '左の日付枠', cls: `tsb-icon-toggle tsb-left-date-pill-toggle-editor-v01040 tsb-left-date-pill-button-toggle-v01041 tsb-left-date-pill-button-compatible-v01041 ${this.showLeftDatePill !== false ? 'is-active tsb-left-date-pill-button-active-state-v01041' : ''}` });
+    leftDatePillBtn.type = 'button';
+    leftDatePillBtn.setAttribute('aria-label', '左の日付枠を表示');
+    leftDatePillBtn.setAttribute('aria-pressed', this.showLeftDatePill !== false ? 'true' : 'false');
+    leftDatePillBtn.setAttribute('title', '左の日付枠を表示');
+    leftDatePillBtn.onclick = () => {
+      this.syncEntriesFromInputs();
+      this.showLeftDatePill = this.showLeftDatePill === false;
+      leftDatePillBtn.toggleClass('is-active', this.showLeftDatePill !== false);
+      leftDatePillBtn.toggleClass('tsb-left-date-pill-button-active-state-v01041', this.showLeftDatePill !== false);
+      leftDatePillBtn.setAttribute('aria-pressed', this.showLeftDatePill !== false ? 'true' : 'false');
+      this.updatePreview();
+      this.persistHeaderDisplaySettings();
     };
 
     const completionFilter = this.getCompletionFilter();
-    const taskModeWrap = toolbar.createDiv({ cls: 'tsb-task-mode-switch tsb-completion-filter-v01017' });
+    const taskModeWrap = toolbar.createDiv({ cls: `tsb-task-mode-switch tsb-completion-filter-v01017 ${mobileMode ? '' : 'tsb-pc-editor-compact-toolbar-row-v01035'}` });
     const openTaskBtn = taskModeWrap.createEl('button', { text: '未完了表示', cls: `tsb-mini-button ${completionFilter.showIncomplete ? 'is-active' : ''}` });
     openTaskBtn.type = 'button';
     openTaskBtn.onclick = () => {
@@ -1886,7 +2724,7 @@ class TimeScheduleBuilderModal extends Modal {
     doneTaskBtn.onclick = () => {
       this.toggleCompletionFilter('completed');
     };
-    const taskSortWrap = toolbar.createDiv({ cls: 'tsb-field-inline tsb-task-sort-v01018' });
+    const taskSortWrap = toolbar.createDiv({ cls: `tsb-field-inline tsb-task-sort-v01018 ${mobileMode ? '' : 'tsb-pc-editor-task-order-inline-v01035'}` });
     taskSortWrap.createEl('label', { text: 'タスク順' });
     const taskSortSelect = taskSortWrap.createEl('select');
     taskSortSelect.setAttribute('aria-label', 'タスク表示順');
@@ -1907,7 +2745,7 @@ class TimeScheduleBuilderModal extends Modal {
       this.taskSortMode = normalizeTaskSortMode(taskSortSelect.value);
       this.updatePreview();
       this.renderRows();
-      this.scheduleAutosave();
+      this.persistHeaderDisplaySettings();
     };
 
     const help = rootEl.createDiv({ cls: 'tsb-builder-help' });
@@ -1937,8 +2775,7 @@ class TimeScheduleBuilderModal extends Modal {
     }
 
     const editorLayout = rootEl.createDiv({ cls: `tsb-editor-layout-v01021 ${mobileMode ? 'tsb-editor-layout-mobile-v01021' : 'tsb-editor-layout-desktop-v01021'}` });
-    const editorPane = editorLayout.createDiv({ cls: 'tsb-editor-main-pane-v01021' });
-    const previewPane = editorLayout.createDiv({ cls: 'tsb-preview-pane-v01021' });
+    const editorPane = editorLayout.createDiv({ cls: `tsb-editor-main-pane-v01021 ${mobileMode ? '' : 'tsb-editor-no-overflow-v01022'}` });
 
     this.table = editorPane.createDiv({ cls: mobileMode ? 'tsb-mobile-card-list' : 'tsb-form-table tsb-desktop-grid-table' });
     this.renderRows();
@@ -1971,18 +2808,6 @@ class TimeScheduleBuilderModal extends Modal {
       this.mobileExpandedRowIndex = 0;
       this.render();
     };
-
-    const previewHeader = previewPane.createDiv({ cls: 'tsb-preview-header' });
-    previewHeader.createEl('h3', { text: 'Preview' });
-    const previewToggle = previewHeader.createEl('button', { text: this.previewCollapsed ? '表示' : '隠す', cls: 'tsb-mini-button' });
-    previewToggle.type = 'button';
-    this.previewEl = previewPane.createDiv({ cls: `tsb-modal-preview ${this.previewCollapsed ? 'is-collapsed' : ''}` });
-    previewToggle.onclick = () => {
-      this.previewCollapsed = !this.previewCollapsed;
-      this.previewEl.toggleClass('is-collapsed', this.previewCollapsed);
-      previewToggle.setText(this.previewCollapsed ? '表示' : '隠す');
-    };
-    this.updatePreview();
 
     const footer = rootEl.createDiv({ cls: 'tsb-footer-actions tsb-sticky-actions-v01021' });
     const saveBtn = footer.createEl('button', { text: '保存', cls: 'mod-cta' });
@@ -2031,10 +2856,13 @@ class TimeScheduleBuilderModal extends Modal {
       title: this.headerTitle,
       preset: this.previewPreset,
       productiveBg: this.productiveBg,
+      // tsb-half-productivity-bg-v01024
+      semiProductiveBg: this.semiProductiveBg,
       unproductiveBg: this.unproductiveBg,
       syncId,
       planned: this.plannedMode,
       relativeDate: this.relativeDateMode,
+      showLeftDatePill: this.showLeftDatePill !== false,
       taskSort: this.taskSortMode
     };
   }
@@ -2086,9 +2914,12 @@ class TimeScheduleBuilderModal extends Modal {
     this.headerTitle = cleanMetaValue(snapshot.options && snapshot.options.title);
     this.previewPreset = snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : (this.plugin.settings.preset || 'softBlue');
     this.productiveBg = normalizeProductiveBg(snapshot.options && snapshot.options.productiveBg);
+    // tsb-half-productivity-bg-v01024
+    this.semiProductiveBg = normalizeSemiProductiveBg(snapshot.options && snapshot.options.semiProductiveBg);
     this.unproductiveBg = normalizeUnproductiveBg(snapshot.options && snapshot.options.unproductiveBg);
     this.plannedMode = !!(snapshot.options && snapshot.options.planned);
     this.relativeDateMode = !!(snapshot.options && snapshot.options.relativeDate);
+    this.showLeftDatePill = !(snapshot.options && snapshot.options.showLeftDatePill === false);
     this.taskSortMode = normalizeTaskSortMode(snapshot.options && snapshot.options.taskSort);
     this.syncId = '';
     this.currentBlock = null;
@@ -2105,7 +2936,8 @@ class TimeScheduleBuilderModal extends Modal {
     const timeLabel = normalized.allDay ? '終日' : (normalized.time ? normalizeTime(normalized.time) : '時刻なし');
     const title = String(normalized.content || '予定').trim();
     const duration = normalized.allDay ? '日付のみ' : (normalizeDuration(normalized.duration || '') || '時間なし');
-    const work = normalized.productive ? '生産' : (normalized.unproductive ? '非生産' : '未分類');
+    // tsb-half-productivity-editor-v01024
+    const work = normalized.productive ? '生産' : (normalized.semiProductive ? '半生産' : (normalized.unproductive ? '非生産' : '未分類'));
     const priority = ['!!!', '!!', '!'].includes(String(normalized.priority || '')) ? normalized.priority : '';
     const hasTasks = pruneEmptyTasks(normalized.tasks || []).length > 0;
     return { dateLabel, timeLabel, title, duration, work, priority, taskMarker: hasTasks ? '●' : '○' };
@@ -2120,7 +2952,8 @@ class TimeScheduleBuilderModal extends Modal {
     this.table.toggleClass('tsb-desktop-grid-table', !mobileMode);
     if (!mobileMode) {
       const header = this.table.createDiv({ cls: 'tsb-form-header' });
-      ['日付', '開始', '時間', '分', '予定名', '優先度', '生産', '非生産', '終日/子タスク', '操作'].forEach(text => header.createDiv({ text }));
+      // tsb-half-productivity-editor-v01024
+      ['日付', '開始', '時間', '分', '予定名', '優先度', '生産', '半生産', '非生産', '終日', '操作'].forEach(text => header.createDiv({ text }));
     }
     if (this.mobileExpandedRowIndex != null && !Number.isFinite(this.mobileExpandedRowIndex)) this.mobileExpandedRowIndex = 0;
     if (this.entries.length && this.mobileExpandedRowIndex != null) this.mobileExpandedRowIndex = Math.max(0, Math.min(this.mobileExpandedRowIndex, this.entries.length - 1));
@@ -2128,8 +2961,9 @@ class TimeScheduleBuilderModal extends Modal {
       entry = normalizeEntry(entry);
       this.entries[index] = entry;
       entry.tasks = Array.isArray(entry.tasks) ? entry.tasks.map(normalizeTask) : [];
+      const hasExistingTasks = pruneEmptyTasks(entry.tasks || []).length > 0;
       const isExpanded = !mobileMode || index === this.mobileExpandedRowIndex;
-      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card tsb-schedule-card-v01021 ${entry.allDay ? 'is-all-day' : ''} ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : `tsb-form-row tsb-desktop-grid-editor-row tsb-schedule-card-v01021 ${entry.allDay ? 'is-all-day' : ''}` });
+      const row = this.table.createDiv({ cls: mobileMode ? `tsb-mobile-card tsb-schedule-card-v01021 tsb-compact-row-v01022 tsb-focus-expanded-v01022 tsb-row-click-task-toggle-v01023 ${entry.allDay ? 'is-all-day' : ''} ${isExpanded ? 'is-expanded' : 'is-collapsed'}` : `tsb-form-row tsb-desktop-grid-editor-row tsb-schedule-card-v01021 tsb-compact-row-v01022 tsb-focus-expanded-v01022 tsb-row-click-task-toggle-v01023 ${entry.allDay ? 'is-all-day' : ''}` });
       if (mobileMode) {
         const summary = this.getMobileRowSummary(entry);
         const summaryEl = row.createDiv({ cls: 'tsb-mobile-card-summary' });
@@ -2152,11 +2986,13 @@ class TimeScheduleBuilderModal extends Modal {
         };
         summaryEl.onclick = (event) => {
           if (isInteractiveTarget(event)) return;
+          event.stopPropagation();
           toggleMobileRow();
         };
         summaryEl.onkeydown = (event) => {
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
+          event.stopPropagation();
           toggleMobileRow();
         };
       }
@@ -2322,6 +3158,10 @@ class TimeScheduleBuilderModal extends Modal {
       content.addClass('tsb-schedule-main-input');
       content.dataset.tsbEntryIndex = String(index);
       content.value = entry.content || '';
+      const childTaskControl = contentWrap.createEl('button', { text: '子タスク', cls: 'tsb-mini-button tsb-editor-child-task-control-v01032 tsb-mobile-editor-child-task-control-v01032 tsb-pc-editor-hide-child-task-button-v01035' });
+      childTaskControl.type = 'button';
+      childTaskControl.setAttribute('aria-label', '子タスク編集');
+      childTaskControl.setAttribute('aria-expanded', 'false');
 
       const priorityField = createRowField('tsb-row-priority-section', '優先度', mobileMode ? timeRow : editorEl);
       const priority = priorityField.createEl('select');
@@ -2337,14 +3177,24 @@ class TimeScheduleBuilderModal extends Modal {
         if (value === String(entry.priority || '')) opt.selected = true;
       });
 
-      const statusGroup = (mobileMode ? secondaryRow : editorEl).createDiv({ cls: `tsb-row-status-group tsb-row-status-group-section ${mobileMode ? 'tsb-mobile-status-inline' : ''}` });
-      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 非生産 / 終日 / 子タスク' : '生産/非生産/終日/子タスク' });
+      const statusGroup = (mobileMode ? secondaryRow : editorEl).createDiv({ cls: `tsb-row-status-group tsb-row-status-group-section ${mobileMode ? 'tsb-mobile-status-inline tsb-sp-editor-productivity-four-column-v01037' : 'tsb-pc-editor-productivity-inline-v01035'}` });
+      statusGroup.createSpan({ cls: 'tsb-mobile-label tsb-group-label', text: mobileMode ? '生産 / 半生産 / 非生産 / 終日' : '生産/半生産/非生産/終日' });
       const productiveButton = statusGroup.createEl('button', { text: '生産', cls: `tsb-icon-toggle tsb-work-toggle ${entry.productive ? 'is-active' : ''}` });
       productiveButton.addClass('tsb-row-work-section');
       productiveButton.setAttribute('title', 'この行を生産時間として集計');
       productiveButton.setAttribute('aria-label', '生産');
       productiveButton.type = 'button';
       productiveButton.dataset.active = entry.productive ? '1' : '0';
+
+      // tsb-half-productivity-editor-v01024
+      // tsb-half-productive-v01024
+      // tsb-semi-productive-v01024
+      const semiProductiveButton = statusGroup.createEl('button', { text: '半生産', cls: `tsb-icon-toggle tsb-semi-productive-toggle ${entry.semiProductive ? 'is-active' : ''}` });
+      semiProductiveButton.addClass('tsb-row-semi-productive-section');
+      semiProductiveButton.setAttribute('title', 'この行を半生産時間として集計');
+      semiProductiveButton.setAttribute('aria-label', '半生産');
+      semiProductiveButton.type = 'button';
+      semiProductiveButton.dataset.active = entry.semiProductive ? '1' : '0';
 
       const unproductiveButton = statusGroup.createEl('button', { text: '非生産', cls: `tsb-icon-toggle tsb-unproductive-toggle ${entry.unproductive ? 'is-active' : ''}` });
       unproductiveButton.addClass('tsb-row-unproductive-section');
@@ -2361,12 +3211,19 @@ class TimeScheduleBuilderModal extends Modal {
       allDayButton.dataset.active = entry.allDay ? '1' : '0';
 
       const openTaskPanelForFocus = !!(this.pendingFocus && this.pendingFocus.type === 'task' && this.pendingFocus.entryIndex === index);
-      const taskToggle = statusGroup.createEl('button', { text: openTaskPanelForFocus ? '子タスク▴' : '子タスク▾', cls: 'tsb-icon-toggle tsb-task-editor-toggle' });
-      taskToggle.addClass('tsb-row-task-section');
-      taskToggle.type = 'button';
-      taskToggle.setAttribute('title', '子タスク編集を開閉');
+      // tsb-pc-editor-child-panel-open-default-v01035
+      const taskPanelStateKey = String(index);
+      const defaultDesktopTaskPanelOpen = !mobileMode && hasExistingTasks && !this.desktopTaskPanelOpenState.has(taskPanelStateKey);
+      const initialTaskPanelOpen = openTaskPanelForFocus || defaultDesktopTaskPanelOpen || (!mobileMode && this.desktopTaskPanelOpenState.get(taskPanelStateKey) === true);
+      row.toggleClass('is-task-panel-open', initialTaskPanelOpen);
+      row.setAttribute('aria-expanded', initialTaskPanelOpen ? 'true' : 'false');
+      childTaskControl.setAttribute('aria-expanded', initialTaskPanelOpen ? 'true' : 'false');
+      childTaskControl.toggleClass('is-active', initialTaskPanelOpen);
 
-      const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: `tsb-task-panel ${openTaskPanelForFocus ? '' : 'is-collapsed'}` });
+      const taskPanel = (mobileMode ? editorEl : row).createDiv({ cls: `tsb-task-panel tsb-child-task-ui-v01023 ${initialTaskPanelOpen ? '' : 'is-collapsed'}` });
+      taskPanel.addEventListener('click', (event) => event.stopPropagation());
+      taskPanel.addEventListener('pointerdown', (event) => event.stopPropagation());
+      taskPanel.addClass('tsb-task-click-shield-v01023');
       const taskTools = taskPanel.createDiv({ cls: 'tsb-task-panel-tools' });
       taskTools.createSpan({ cls: 'tsb-task-panel-label', text: '子タスク設定' });
       const taskDndEnabled = normalizeTaskSortMode(this.taskSortMode) === 'manual';
@@ -2547,7 +3404,9 @@ class TimeScheduleBuilderModal extends Modal {
             });
             const done = taskRow.createEl('input', { type: 'checkbox' });
             done.checked = !!task.done;
-            done.onchange = () => {
+            done.onclick = (event) => event.stopPropagation();
+            done.onchange = (event) => {
+              event.stopPropagation();
               task.done = !!done.checked;
               renderTaskEditor();
               this.updatePreview();
@@ -2642,11 +3501,14 @@ class TimeScheduleBuilderModal extends Modal {
       };
       renderTaskEditor();
 
-      taskToggle.onclick = () => {
-        const collapsed = !taskPanel.hasClass('is-collapsed');
-        taskPanel.toggleClass('is-collapsed', collapsed);
-        taskToggle.setText(collapsed ? '子タスク▾' : '子タスク▴');
-        if (!collapsed && !(this.entries[index].tasks || []).length) {
+      const setTaskPanelOpen = (open, seedEmptyTask = false) => {
+        if (!mobileMode) this.desktopTaskPanelOpenState.set(taskPanelStateKey, !!open);
+        taskPanel.toggleClass('is-collapsed', !open);
+        row.toggleClass('is-task-panel-open', open);
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+        childTaskControl.setAttribute('aria-expanded', open ? 'true' : 'false');
+        childTaskControl.toggleClass('is-active', open);
+        if (open && seedEmptyTask && !(this.entries[index].tasks || []).length) {
           const inheritedBehavior = normalizeTaskBehavior(behaviorSelect.value);
           this.entries[index].tasks = [{ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] }];
           this.taskFilterIncomplete = true;
@@ -2655,6 +3517,17 @@ class TimeScheduleBuilderModal extends Modal {
           this.deferFocus(() => this.focusTaskPath(index, [0]));
         }
       };
+      const toggleTaskPanel = () => setTaskPanelOpen(taskPanel.hasClass('is-collapsed'), true);
+      childTaskControl.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleTaskPanel();
+      };
+      row.addEventListener('click', (event) => {
+        if (isInteractiveTarget(event)) return;
+        if (!row.contains(event.target)) return;
+        toggleTaskPanel();
+      });
 
       const addTaskBtn = taskPanel.createEl('button', { text: '+ 子タスク追加', cls: 'tsb-mini-button' });
       addTaskBtn.type = 'button';
@@ -2682,8 +3555,7 @@ class TimeScheduleBuilderModal extends Modal {
           this.entries[index].tasks.push({ text: '', done: false, priority: '', pinned: inheritedBehavior === 'fixed', behavior: inheritedBehavior, children: [] });
           const focusPath = [this.entries[index].tasks.length - 1];
           this.taskFilterIncomplete = true;
-          taskPanel.removeClass('is-collapsed');
-          taskToggle.setText('子タスク▴');
+          setTaskPanelOpen(true);
           renderTaskEditor();
           this.updatePreview();
           this.scheduleAutosave();
@@ -2728,6 +3600,9 @@ class TimeScheduleBuilderModal extends Modal {
         content.value = '';
         productiveButton.dataset.active = '0';
         productiveButton.removeClass('is-active');
+        // tsb-half-productivity-editor-v01024
+        semiProductiveButton.dataset.active = '0';
+        semiProductiveButton.removeClass('is-active');
         unproductiveButton.dataset.active = '0';
         unproductiveButton.removeClass('is-active');
         allDayButton.dataset.active = '0';
@@ -2749,6 +3624,15 @@ class TimeScheduleBuilderModal extends Modal {
         if (this.followTimeMode) this.applyFollowTimes();
         this.render();
       };
+      if (mobileMode) {
+        const addAfter = ops.createEl('button', { text: '予定追加', cls: 'tsb-mini-button tsb-mobile-row-add-button tsb-mobile-inline-add-v01032' });
+        addAfter.type = 'button';
+        addAfter.onclick = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.insertEntryAfter(index);
+        };
+      }
 
       const onAnyRowChange = (changedField) => {
         this.syncEntriesFromInputs();
@@ -2767,6 +3651,23 @@ class TimeScheduleBuilderModal extends Modal {
         if (next) {
           unproductiveButton.dataset.active = '0';
           unproductiveButton.removeClass('is-active');
+          // tsb-half-productivity-editor-v01024
+          semiProductiveButton.dataset.active = '0';
+          semiProductiveButton.removeClass('is-active');
+        }
+        onAnyRowChange();
+      };
+
+      // tsb-half-productivity-editor-v01024
+      semiProductiveButton.onclick = () => {
+        const next = semiProductiveButton.dataset.active !== '1';
+        semiProductiveButton.dataset.active = next ? '1' : '0';
+        semiProductiveButton.toggleClass('is-active', next);
+        if (next) {
+          productiveButton.dataset.active = '0';
+          productiveButton.removeClass('is-active');
+          unproductiveButton.dataset.active = '0';
+          unproductiveButton.removeClass('is-active');
         }
         onAnyRowChange();
       };
@@ -2778,6 +3679,9 @@ class TimeScheduleBuilderModal extends Modal {
         if (next) {
           productiveButton.dataset.active = '0';
           productiveButton.removeClass('is-active');
+          // tsb-half-productivity-editor-v01024
+          semiProductiveButton.dataset.active = '0';
+          semiProductiveButton.removeClass('is-active');
         }
         onAnyRowChange();
       };
@@ -2840,18 +3744,8 @@ class TimeScheduleBuilderModal extends Modal {
         control.addEventListener('blur', queueAutosave);
       });
 
-      if (mobileMode) {
-        const after = row.createDiv({ cls: 'tsb-mobile-after-card-actions' });
-        const afterAdd = after.createEl('button', { text: '予定追加', cls: 'tsb-mobile-after-card-add tsb-mobile-row-add-button' });
-        afterAdd.type = 'button';
-        afterAdd.onclick = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.insertEntryAfter(index);
-        };
-      }
-
-      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, unproductiveButton, allDayButton, content, entryIndex: index });
+      // tsb-half-productivity-editor-v01024
+      this.rowInputs.push({ date, priority, time, timeHour, timeMinute, hours, minutes, productiveButton, semiProductiveButton, unproductiveButton, allDayButton, content, entryIndex: index });
     });
     this.applyPendingFocus();
   }
@@ -2916,6 +3810,11 @@ class TimeScheduleBuilderModal extends Modal {
         row.productiveButton.dataset.active = normalized.productive ? '1' : '0';
         row.productiveButton.toggleClass('is-active', !!normalized.productive);
       }
+      // tsb-half-productivity-editor-v01024
+      if (row.semiProductiveButton) {
+        row.semiProductiveButton.dataset.active = normalized.semiProductive ? '1' : '0';
+        row.semiProductiveButton.toggleClass('is-active', !!normalized.semiProductive);
+      }
       if (row.unproductiveButton) {
         row.unproductiveButton.dataset.active = normalized.unproductive ? '1' : '0';
         row.unproductiveButton.toggleClass('is-active', !!normalized.unproductive);
@@ -2951,8 +3850,10 @@ class TimeScheduleBuilderModal extends Modal {
       return {
         date: row.date.value || todayISO(),
         priority: ['!!!', '!!', '!'].includes(row.priority ? row.priority.value : '') ? row.priority.value : '',
+        // tsb-half-productivity-editor-v01024
         productive: !!(row.productiveButton && row.productiveButton.dataset.active === '1'),
-        unproductive: !!(row.unproductiveButton && row.unproductiveButton.dataset.active === '1') && !(row.productiveButton && row.productiveButton.dataset.active === '1'),
+        semiProductive: !!(row.semiProductiveButton && row.semiProductiveButton.dataset.active === '1'),
+        unproductive: !!(row.unproductiveButton && row.unproductiveButton.dataset.active === '1'),
         allDay,
         time: allDay && current.time && !timeValue ? normalizeTime(current.time) : normalizeTime(timeValue),
         duration: allDay && current.duration && !hours && !minutes ? normalizeDuration(current.duration) : minutesToDuration((hours * 60) + minutes),
@@ -2963,10 +3864,10 @@ class TimeScheduleBuilderModal extends Modal {
   }
 
   updatePreview() {
-    if (!this.previewEl) return;
     this.syncEntriesFromInputs();
     if (this.followTimeMode) this.applyFollowTimes();
-    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, taskSort: this.taskSortMode, productiveBg: this.productiveBg, unproductiveBg: this.unproductiveBg, disableMobileBlockWidth: true });
+    if (!this.previewEl) return;
+    renderSchedule(this.previewEl, this.entries, this.plugin.settings, this.previewPreset, { showHeader: !!this.headerEnabled, title: this.headerTitle, syncId: this.syncId, planned: this.plannedMode, relativeDate: this.relativeDateMode, showLeftDatePill: this.showLeftDatePill !== false, taskSort: this.taskSortMode, productiveBg: this.productiveBg, unproductiveBg: this.unproductiveBg, disableMobileBlockWidth: true });
   }
 }
 
@@ -3161,6 +4062,33 @@ class TimeScheduleSettingTab extends PluginSettingTab {
       });
     addMobileNumberSetting('mobileBlockSideMarginPx', 'SP表示幅 左右余白 px', '広め/カスタム時の左右余白です。', 0, 48, 1, 'px');
 
+    containerEl.createEl('h3', { text: '表示フォントサイズ' });
+    const addRenderFontSizeSetting = (key, name, desc, min, max) => {
+      // tsb-render-font-size-settings-v01034
+      new Setting(containerEl)
+        .setName(name)
+        .setDesc(desc)
+        .addText(text => {
+          text.inputEl.type = 'number';
+          text.inputEl.min = String(min);
+          text.inputEl.max = String(max);
+          text.inputEl.step = '1';
+          text.inputEl.setAttribute('inputmode', 'numeric');
+          text.setValue(String(clampNumber(this.plugin.settings[key], min, max, DEFAULT_SETTINGS[key])));
+          text.inputEl.insertAdjacentText('afterend', ' px');
+          text.onChange(async value => {
+            const next = clampNumber(value, min, max, DEFAULT_SETTINGS[key]);
+            this.plugin.settings[key] = next;
+            if (String(next) !== String(value)) text.setValue(String(next));
+            await this.plugin.saveSettings();
+          });
+        });
+    };
+    addRenderFontSizeSetting('desktopScheduleTitleFontSizePx', 'PC予定タイトル px', 'PC表示の予定タイトル文字サイズです。', 11, 24); // tsb-render-title-font-size-setting-v01034
+    addRenderFontSizeSetting('desktopTaskTextFontSizePx', 'PCタスク文字 px', 'PC表示のタスク文字サイズです。', 10, 22); // tsb-render-task-font-size-setting-v01034
+    addRenderFontSizeSetting('mobileScheduleTitleFontSizePx', 'SP予定タイトル px', 'SP表示の予定タイトル文字サイズです。', 10, 22); // tsb-render-sp-font-size-setting-v01034
+    addRenderFontSizeSetting('mobileTaskTextFontSizePx', 'SPタスク文字 px', 'SP表示のタスク文字サイズです。', 10, 20); // tsb-render-sp-font-size-setting-v01034
+
     containerEl.createEl('h3', { text: 'Custom colors' });
     containerEl.createDiv({ cls: 'setting-item-description', text: 'Custom is used only when Color preset is set to Custom.' });
     const keys = [
@@ -3213,17 +4141,21 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         }
         if (!block) block = findMatchingTimeScheduleBlock(editor, source);
         if (!block) return false;
-        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, productiveBg: parsed.productiveBg, unproductiveBg: parsed.unproductiveBg, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate, taskSort: parsed.taskSort });
+        // tsb-half-productive-v01024
+        const markdown = buildCodeBlock(nextEntries, { showHeader: parsed.showHeader, title: parsed.title, preset: parsed.preset, productiveBg: parsed.productiveBg, semiProductiveBg: parsed.semiProductiveBg, unproductiveBg: parsed.unproductiveBg, syncId: parsed.syncId, planned: parsed.planned, relativeDate: parsed.relativeDate, showLeftDatePill: parsed.showLeftDatePill, taskSort: parsed.taskSort });
         replaceBlock(editor, block, markdown);
         return true;
       };
+      // tsb-half-productivity-render-v01024
       renderSchedule(el, entries, this.settings, parsed.preset || undefined, {
         showHeader: parsed.showHeader,
         title: parsed.title,
         planned: parsed.planned,
         relativeDate: parsed.relativeDate,
+        showLeftDatePill: parsed.showLeftDatePill,
         taskSort: parsed.taskSort,
         productiveBg: parsed.productiveBg,
+        semiProductiveBg: parsed.semiProductiveBg,
         unproductiveBg: parsed.unproductiveBg,
         syncId: parsed.syncId,
         blockKey,
@@ -3280,13 +4212,16 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
           el.createDiv({ cls: 'tsb-sync-error', text: '同期元が見つかりません。' });
           return;
         }
+        // tsb-half-productivity-render-v01024
         renderSchedule(el, found.parsed.entries, this.settings, found.parsed.preset || undefined, {
           showHeader: found.parsed.showHeader,
           title: found.parsed.title,
           planned: found.parsed.planned,
           relativeDate: found.parsed.relativeDate,
+          showLeftDatePill: found.parsed.showLeftDatePill,
           taskSort: found.parsed.taskSort,
           productiveBg: found.parsed.productiveBg,
+          semiProductiveBg: found.parsed.semiProductiveBg,
           unproductiveBg: found.parsed.unproductiveBg,
           blockKey: `${sync.path}:${sync.id}`,
           expandedState: this.taskExpandedState,
@@ -3416,11 +4351,32 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
     this.settings.mobilePopupCardPaddingPx = clampNumber(this.settings.mobilePopupCardPaddingPx, 4, 12, DEFAULT_SETTINGS.mobilePopupCardPaddingPx);
     this.settings.mobileBlockWidthMode = normalizeMobileBlockWidthMode(this.settings.mobileBlockWidthMode);
     this.settings.mobileBlockSideMarginPx = getMobileBlockSideMarginPx(this.settings);
+    Object.assign(this.settings, getRenderFontSizeSettings(this.settings));
+    this.settings.defaultShowHeader = !!this.settings.defaultShowHeader;
+    this.settings.defaultHeaderTitle = cleanMetaValue(this.settings.defaultHeaderTitle);
+    this.settings.defaultPlannedMode = !!this.settings.defaultPlannedMode;
+    this.settings.defaultRelativeDateMode = !!this.settings.defaultRelativeDateMode;
+    this.settings.defaultProductiveBg = normalizeProductiveBg(this.settings.defaultProductiveBg);
+    // tsb-half-productive-v01024
+    this.settings.defaultSemiProductiveBg = normalizeSemiProductiveBg(this.settings.defaultSemiProductiveBg);
+    this.settings.defaultUnproductiveBg = normalizeUnproductiveBg(this.settings.defaultUnproductiveBg);
+    this.settings.defaultTaskSortMode = normalizeTaskSortMode(this.settings.defaultTaskSortMode);
+    Object.assign(this.settings, getRenderFontSizeSettings(this.settings));
+    this.settings.taskFilterIncomplete = this.settings.taskFilterIncomplete !== false;
+    this.settings.taskFilterCompleted = this.settings.taskFilterCompleted !== false;
     this.settings.customColors = Object.assign({}, DEFAULT_SETTINGS.customColors, this.settings.customColors || {});
     this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
   }
 
   async saveSettings() {
+    this.settings.defaultHeaderTitle = cleanMetaValue(this.settings.defaultHeaderTitle);
+    this.settings.defaultProductiveBg = normalizeProductiveBg(this.settings.defaultProductiveBg);
+    // tsb-half-productive-v01024
+    this.settings.defaultSemiProductiveBg = normalizeSemiProductiveBg(this.settings.defaultSemiProductiveBg);
+    this.settings.defaultUnproductiveBg = normalizeUnproductiveBg(this.settings.defaultUnproductiveBg);
+    this.settings.defaultTaskSortMode = normalizeTaskSortMode(this.settings.defaultTaskSortMode);
+    this.settings.taskFilterIncomplete = this.settings.taskFilterIncomplete !== false;
+    this.settings.taskFilterCompleted = this.settings.taskFilterCompleted !== false;
     this.settings.scheduleSnapshots = normalizeScheduleSnapshots(this.settings.scheduleSnapshots);
     await this.saveData(this.settings);
   }
@@ -3444,13 +4400,23 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
         title: cleanMetaValue(snapshot.options && snapshot.options.title),
         preset: snapshot.options && PRESETS[snapshot.options.preset] ? snapshot.options.preset : '',
         productiveBg: normalizeProductiveBg(snapshot.options && snapshot.options.productiveBg),
+        // tsb-half-productive-v01024
+        semiProductiveBg: normalizeSemiProductiveBg(snapshot.options && snapshot.options.semiProductiveBg),
         unproductiveBg: normalizeUnproductiveBg(snapshot.options && snapshot.options.unproductiveBg),
         planned: !!(snapshot.options && snapshot.options.planned),
-        relativeDate: !!(snapshot.options && snapshot.options.relativeDate)
+        relativeDate: !!(snapshot.options && snapshot.options.relativeDate),
+        showLeftDatePill: !(snapshot.options && snapshot.options.showLeftDatePill === false)
       },
       originalSyncId: cleanMetaValue(snapshot.originalSyncId)
     };
     this.settings.scheduleSnapshots = [next, ...snapshots].slice(0, 20);
+    await this.saveSettings();
+  }
+
+  async deleteScheduleSnapshot(snapshotId) {
+    // tsb-saved-state-delete-v01023
+    const id = cleanMetaValue(snapshotId);
+    this.settings.scheduleSnapshots = this.getScheduleSnapshots().filter(snapshot => snapshot.snapshotId !== id);
     await this.saveSettings();
   }
 };
