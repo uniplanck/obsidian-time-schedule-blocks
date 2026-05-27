@@ -3,6 +3,52 @@ const { Plugin, PluginSettingTab, Setting, Modal, Notice, MarkdownView, Platform
 // tsb-v01025-render-toggle-hardfix
 // tsb-v01040-left-date-pill-toggle
 // tsb-v01041-left-date-pill-button-ui
+// tsb-daily-column-config-v0111
+// tsb-daily-syncid-dropdown-v0111
+// tsb-daily-column-title-v0111
+// tsb-daily-column-date-pill-v0111
+// tsb-daily-logical-day-extended-time-v0111
+// tsb-daily-background-reuse-v0111
+// tsb-daily-compare-settings-editor-v0111
+// tsb-daily-column-edit-buttons-v0111
+// tsb-daily-v0110-fallback-compatible-v0111
+// tsb-task-count-badge-v0112
+// tsb-incomplete-child-task-count-v0112
+// tsb-recursive-task-count-v0112
+// tsb-task-indicator-no-solid-dot-v0112
+// tsb-task-count-badge-daily-compatible-v0112
+// tsb-task-count-badge-immediate-refresh-v0112
+// tsb-task-badge-alignment-v0113
+// tsb-task-right-count-hidden-v0113
+// tsb-task-title-x-stable-v0113
+// tsb-task-badge-fixed-slot-v0113
+// tsb-task-badge-center-align-v0113
+// tsb-task-badge-mobile-align-v0113
+// tsb-task-badge-duration-preserved-v0113
+// tsb-daily-header-collapse-v0114
+// tsb-daily-column-collapse-toggle-v0114
+// tsb-daily-left-column-collapse-v0114
+// tsb-daily-right-column-collapse-v0114
+// tsb-daily-collapse-body-only-v0114
+// tsb-daily-collapse-mobile-safe-v0114
+// tsb-daily-collapse-no-row-layout-change-v0114
+// tsb-daily-top-header-collapse-v0115
+// tsb-daily-top-header-toggle-v0115
+// tsb-daily-top-header-body-only-v0115
+// tsb-daily-top-header-settings-safe-v0115
+// tsb-daily-top-header-edit-buttons-safe-v0115
+// tsb-daily-top-header-mobile-safe-v0115
+// tsb-daily-top-header-no-row-layout-change-v0115
+// tsb-daily-column-header-collapse-retargeted-v0115
+// tsb-cross-file-syncid-source-v0116
+// tsb-vault-syncid-discovery-v0116
+// tsb-source-path-syncid-pair-v0116
+// tsb-cross-file-source-dropdown-v0116
+// tsb-cross-file-source-resolve-v0116
+// tsb-cross-file-duplicate-syncid-safe-v0116
+// tsb-cross-file-read-only-v0116
+// tsb-cross-file-no-row-layout-change-v0116
+// tsb-cross-file-settings-compatible-v0116
 
 const DEFAULT_SETTINGS = {
   preset: 'softBlue',
@@ -323,6 +369,22 @@ function toIsoDate(input) {
   return s;
 }
 
+function isValidCalendarDate(input) {
+  const iso = toIsoDate(input);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  return check.getUTCFullYear() === y && check.getUTCMonth() === mo - 1 && check.getUTCDate() === d;
+}
+
+function validIsoDate(input) {
+  return isValidCalendarDate(input) ? toIsoDate(input) : '';
+}
+
 function isoToLineDate(iso) {
   const s = toIsoDate(iso);
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -585,6 +647,24 @@ function countRemainingTasks(tasks) {
     const selfCount = visible && normalized.text && !normalized.done ? 1 : 0;
     return sum + selfCount + countRemainingTasks(normalized.children || []);
   }, 0);
+}
+
+function countIncompleteDescendantTasks(tasks) {
+  // tsb-incomplete-child-task-count-v0112
+  // tsb-recursive-task-count-v0112
+  return (tasks || []).reduce((sum, task) => {
+    const normalized = normalizeTask(task);
+    const selfCount = normalized.text && !normalized.done ? 1 : 0;
+    return sum + selfCount + countIncompleteDescendantTasks(normalized.children || []);
+  }, 0);
+}
+
+function formatTaskCountBadge(count) {
+  return count > 9 ? '9+' : String(count);
+}
+
+function getTaskIndicatorLabel(count) {
+  return count > 0 ? `未完了タスク ${count}件` : '未完了タスク 0件';
 }
 
 function calculateScheduleHeaderTotals(entries) {
@@ -1029,6 +1109,81 @@ function findTimeScheduleBlockById(markdown, syncId) {
     }
   }
   return null;
+}
+
+function findTimeScheduleBlocksInMarkdown(markdown) {
+  const blocks = [];
+  const lines = String(markdown || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^```timeschedule\s*$/.test(lines[i].trim())) continue;
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^```\s*$/.test(lines[j].trim())) {
+        const source = body.join('\n');
+        blocks.push({ start: i, end: j, source, parsed: parseBlock(source) });
+        i = j;
+        break;
+      }
+      body.push(lines[j]);
+    }
+  }
+  return blocks;
+}
+
+function normalizeVaultSourcePath(path) {
+  return cleanMetaValue(path).replace(/^\/+/, '');
+}
+
+function isVaultMarkdownContentFile(file) {
+  const path = normalizeVaultSourcePath(file && file.path);
+  if (!path || !/\.md$/i.test(path)) return false;
+  if (path === '.obsidian' || path.startsWith('.obsidian/')) return false;
+  return !(file && file.stat && file.stat.size && file.stat.size > 2000000);
+}
+
+function basenameFromPath(path) {
+  return normalizeVaultSourcePath(path).split('/').pop().replace(/\.md$/i, '');
+}
+
+function collectSyncIdSourcesFromMarkdown(markdown, sourcePath) {
+  // tsb-vault-syncid-discovery-v0116
+  const path = normalizeVaultSourcePath(sourcePath);
+  const basename = basenameFromPath(path);
+  return findTimeScheduleBlocksInMarkdown(markdown)
+    .map((block, index) => {
+      const parsed = block.parsed || parseBlock(block.source || '');
+      const syncId = cleanMetaValue(parsed.syncId);
+      if (!syncId) return null;
+      const date = (parsed.entries || []).map(entry => validIsoDate(entry && entry.date)).find(Boolean) || '';
+      return {
+        syncId,
+        sourcePath: path,
+        sourceBasename: basename,
+        title: cleanMetaValue(parsed.title),
+        date,
+        planned: !!parsed.planned,
+        index
+      };
+    })
+    .filter(Boolean);
+}
+
+function findTimeScheduleBlocksBySyncId(markdown, syncId, sourcePath) {
+  const id = cleanMetaValue(syncId);
+  if (!id) return [];
+  const path = normalizeVaultSourcePath(sourcePath);
+  return findTimeScheduleBlocksInMarkdown(markdown)
+    .map((block, index) => ({ ...block, index, sourcePath: path, sourceBasename: basenameFromPath(path), parsed: block.parsed || parseBlock(block.source || '') }))
+    .filter(block => cleanMetaValue(block.parsed && block.parsed.syncId) === id);
+}
+
+function findUniqueTimeScheduleBlockBySyncId(editor, syncId) {
+  const id = cleanMetaValue(syncId);
+  if (!editor || !id) return null;
+  const matches = findAllTimeScheduleBlocks(editor)
+    .map(block => ({ ...block, parsed: parseBlock(block.source || '') }))
+    .filter(block => block.parsed.syncId === id);
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function getColors(settings, presetOverride) {
@@ -1615,6 +1770,9 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   container.addClass('tsb-v01034-render-compact-counts-font-settings');
   container.addClass('tsb-render-hide-allday-label-v01034');
   container.addClass('tsb-render-marker-align-v01034');
+  container.addClass('tsb-task-badge-alignment-v0113');
+  container.addClass('tsb-task-title-x-stable-v0113');
+  container.addClass('tsb-task-badge-mobile-align-v0113');
   const showLeftDatePill = options.showLeftDatePill !== false;
   // tsb-left-date-pill-render-hide-v01040
   // tsb-left-date-pill-mobile-safe-v01040
@@ -1662,7 +1820,7 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
   const headerTotals = calculateScheduleHeaderTotals(valid);
   // tsb-v01039-header-hide-actual
   // tsb-render-header-hide-actual-v01039
-  const hasHeaderTotals = headerTotals.productive > 0 || headerTotals.semiProductive > 0 || headerTotals.unproductive > 0;
+  const hasHeaderTotals = !options.hideHeaderTotals && (headerTotals.productive > 0 || headerTotals.semiProductive > 0 || headerTotals.unproductive > 0);
 
   if (options.showHeader || hasHeaderTotals) {
     const header = container.createDiv({ cls: 'tsb-header' });
@@ -1723,7 +1881,13 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
     const taskSortMode = normalizeTaskSortMode(options.taskSort);
     const visibleTasks = sortTasksForDisplay(allTasks, false, taskSortMode).filter(task => hasRenderableTask(task, false));
     const remainingTaskCount = countRemainingTasks(allTasks);
-    row.createSpan({ cls: `tsb-task-marker ${visibleTasks.length ? 'has-tasks' : 'no-tasks'}`, text: visibleTasks.length ? '●' : '○' });
+    const incompleteChildTaskCount = countIncompleteDescendantTasks(allTasks);
+    const taskMarker = row.createSpan({
+      cls: `tsb-task-marker tsb-task-count-badge-v0112 tsb-task-badge-fixed-slot-v0113 tsb-task-badge-center-align-v0113 ${incompleteChildTaskCount > 0 ? 'has-tasks has-incomplete-tasks' : 'no-tasks no-incomplete-tasks'}`,
+      text: incompleteChildTaskCount > 0 ? formatTaskCountBadge(incompleteChildTaskCount) : '○'
+    });
+    taskMarker.setAttribute('title', getTaskIndicatorLabel(incompleteChildTaskCount));
+    taskMarker.setAttribute('aria-label', getTaskIndicatorLabel(incompleteChildTaskCount));
     row.createSpan({ cls: 'tsb-content', text: String(entry.content || '予定').trim() });
     const meta = row.createDiv({ cls: 'tsb-right-meta' });
     if (!entry.allDay) {
@@ -1735,12 +1899,12 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
         meta.createSpan({ cls: `tsb-priority-badge tsb-priority-badge-${priority.length}`, text: priority });
       }
       if (entry.duration) {
-        meta.createSpan({ cls: 'tsb-duration-badge', text: normalizeDuration(entry.duration) });
+        meta.createSpan({ cls: 'tsb-duration-badge tsb-task-badge-duration-preserved-v0113', text: normalizeDuration(entry.duration) });
       }
     }
     // tsb-render-hide-allday-label-v01034
     if (remainingTaskCount > 0) {
-      meta.createSpan({ cls: 'tsb-render-remaining-task-count-v01034', text: String(remainingTaskCount) });
+      meta.createSpan({ cls: 'tsb-render-remaining-task-count-v01034 tsb-task-right-count-hidden-v0113', text: String(remainingTaskCount) });
     }
 
     if (visibleTasks.length) {
@@ -1828,14 +1992,28 @@ function renderSchedule(container, entries, settings, presetOverride, options = 
 }
 
 function parseDiffBlock(source) {
-  const result = { date: todayISO(), scope: 'file' };
+  // tsb-daily-view-parse-v0110
+  const result = { date: todayISO(), scope: 'file', view: '', rawDate: '', leftSyncId: '', rightSyncId: '', leftSourcePath: '', rightSourcePath: '', leftTitle: '', rightTitle: '', leftShowDatePill: undefined, rightShowDatePill: undefined };
   String(source || '').split(/\r?\n/).forEach(line => {
-    const m = String(line || '').trim().match(/^(date|scope)\s*[:=]\s*(.+)$/i);
+    const m = String(line || '').trim().match(/^(date|scope|view|leftSyncId|rightSyncId|leftSourcePath|rightSourcePath|leftTitle|rightTitle|leftShowDatePill|rightShowDatePill)\s*[:=]\s*(.+)$/i);
     if (!m) return;
-    const key = m[1].toLowerCase();
+    const key = m[1];
+    const normalizedKey = key.toLowerCase();
     const value = String(m[2] || '').trim();
-    if (key === 'date') result.date = toIsoDate(value) || todayISO();
-    if (key === 'scope') result.scope = value.toLowerCase() === 'vault' ? 'vault' : 'file';
+    if (normalizedKey === 'date') {
+      result.rawDate = value;
+      result.date = toIsoDate(value) || todayISO();
+    }
+    if (normalizedKey === 'scope') result.scope = value.toLowerCase() === 'vault' ? 'vault' : 'file';
+    if (normalizedKey === 'view') result.view = value.toLowerCase() === 'daily' ? 'daily' : '';
+    if (normalizedKey === 'leftsyncid') result.leftSyncId = cleanMetaValue(value);
+    if (normalizedKey === 'rightsyncid') result.rightSyncId = cleanMetaValue(value);
+    if (normalizedKey === 'leftsourcepath') result.leftSourcePath = cleanMetaValue(value);
+    if (normalizedKey === 'rightsourcepath') result.rightSourcePath = cleanMetaValue(value);
+    if (normalizedKey === 'lefttitle') result.leftTitle = cleanMetaValue(value);
+    if (normalizedKey === 'righttitle') result.rightTitle = cleanMetaValue(value);
+    if (normalizedKey === 'leftshowdatepill') result.leftShowDatePill = /^(true|on|1|yes)$/i.test(value) ? true : (/^(false|off|0|no)$/i.test(value) ? false : undefined);
+    if (normalizedKey === 'rightshowdatepill') result.rightShowDatePill = /^(true|on|1|yes)$/i.test(value) ? true : (/^(false|off|0|no)$/i.test(value) ? false : undefined);
   });
   return result;
 }
@@ -1843,7 +2021,26 @@ function parseDiffBlock(source) {
 function buildDiffCodeBlock(options = {}) {
   const date = toIsoDate(options.date) || todayISO();
   const scope = options.scope === 'vault' ? 'vault' : 'file';
-  return `\`\`\`timeschedule-diff\ndate=${date}\nscope=${scope}\n\`\`\``;
+  const lines = ['```timeschedule-diff', `date=${date}`, `scope=${scope}`];
+  if (options.view === 'daily') {
+    lines.push('view=daily');
+    const leftSyncId = cleanMetaValue(options.leftSyncId);
+    const rightSyncId = cleanMetaValue(options.rightSyncId);
+    [
+      ['leftSyncId', leftSyncId],
+      ['rightSyncId', rightSyncId],
+      ['leftSourcePath', leftSyncId ? cleanMetaValue(options.leftSourcePath) : ''],
+      ['rightSourcePath', rightSyncId ? cleanMetaValue(options.rightSourcePath) : ''],
+      ['leftTitle', cleanMetaValue(options.leftTitle)],
+      ['rightTitle', cleanMetaValue(options.rightTitle)]
+    ].forEach(([key, value]) => {
+      if (value) lines.push(`${key}=${value}`);
+    });
+    if (typeof options.leftShowDatePill === 'boolean') lines.push(`leftShowDatePill=${options.leftShowDatePill ? 'true' : 'false'}`);
+    if (typeof options.rightShowDatePill === 'boolean') lines.push(`rightShowDatePill=${options.rightShowDatePill ? 'true' : 'false'}`);
+  }
+  lines.push('```');
+  return lines.join('\n');
 }
 
 function emptyDiffTotals() {
@@ -1979,6 +2176,460 @@ function renderDiffBox(container, result, options = {}) {
       row.createSpan({ cls: 'tsb-diff-value', text: isDiff ? formatDiffDuration(value) : (minutesToDuration(value) || '0m') });
     });
   });
+}
+
+function resetTaskDoneState(task, level = 1) {
+  const t = normalizeTask(task, level);
+  t.done = false;
+  t.children = (t.children || []).map(child => resetTaskDoneState(child, level + 1));
+  return t;
+}
+
+function cloneEntriesForActual(entries) {
+  return (entries || []).map(entry => {
+    const e = normalizeEntry(entry);
+    e.tasks = (e.tasks || []).map(task => resetTaskDoneState(task));
+    return e;
+  });
+}
+
+function calculateDailyProductivityTotals(entries) {
+  // tsb-daily-planned-actual-collect-v0110
+  return (entries || []).reduce((totals, entry) => {
+    const e = normalizeEntry(entry);
+    if (e.allDay) return totals;
+    const minutes = durationToMinutes(e.duration);
+    if (!minutes) return totals;
+    if (e.productive) totals.productive += minutes;
+    else if (e.semiProductive) totals.semiProductive += minutes;
+    else if (e.unproductive) totals.unproductive += minutes;
+    return totals;
+  }, { productive: 0, semiProductive: 0, unproductive: 0 });
+}
+
+function collectDailyPlanActualFromMarkdown(markdown, date) {
+  // tsb-daily-planned-actual-collect-v0110
+  const targetDate = validIsoDate(date);
+  const result = { planned: [], actual: [] };
+  if (!targetDate) return result;
+  const lines = String(markdown || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^```timeschedule\s*$/.test(lines[i].trim())) continue;
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^```\s*$/.test(lines[j].trim())) {
+        const parsed = parseBlock(body.join('\n'));
+        const bucket = parsed.planned ? result.planned : result.actual;
+        parsed.entries.forEach(entry => {
+          const e = normalizeEntry(entry);
+          if (dailyEntryMatchesLogicalDay(e, targetDate)) bucket.push(e);
+        });
+        i = j;
+        break;
+      }
+      body.push(lines[j]);
+    }
+  }
+  return result;
+}
+
+function dailyEntryMatchesLogicalDay(entry, targetDate) {
+  // tsb-daily-logical-day-extended-time-v0111
+  const day = validIsoDate(entry && entry.date);
+  return !!day && day === targetDate;
+}
+
+function resolveDailySourceLogicalDate(entries, targetDate) {
+  const target = validIsoDate(targetDate);
+  if (target && (entries || []).some(entry => dailyEntryMatchesLogicalDay(entry, target))) return target;
+  const first = (entries || []).map(entry => validIsoDate(entry && entry.date)).find(Boolean);
+  return first || target || '';
+}
+
+function filterEntriesForDailyLogicalDay(entries, targetDate) {
+  const day = validIsoDate(targetDate);
+  if (!day) return [];
+  return (entries || []).map(normalizeEntry).filter(entry => dailyEntryMatchesLogicalDay(entry, day));
+}
+
+function dailyBlockDisplayLabel(block, index) {
+  const parsed = block && block.parsed ? block.parsed : parseBlock(block && block.source || '');
+  const sourcePath = normalizeVaultSourcePath(block && block.sourcePath);
+  const sourceName = cleanMetaValue(block && block.sourceBasename) || basenameFromPath(sourcePath);
+  const title = cleanMetaValue(parsed.title);
+  const id = cleanMetaValue(parsed.syncId);
+  const date = cleanMetaValue(block && block.date);
+  const base = title || `Block ${index + 1}`;
+  const context = [sourceName || sourcePath, date].filter(Boolean).join(' / ');
+  const suffix = [context, id].filter(Boolean).join(' / ');
+  return suffix ? `${base} (${suffix})` : base;
+}
+
+function dailyEmptyColumn(side, diffOptions, message, extra = {}) {
+  const fallbackTitle = side === 'left' ? '予定' : '実施';
+  const explicitTitle = side === 'left' ? cleanMetaValue(diffOptions.leftTitle) : cleanMetaValue(diffOptions.rightTitle);
+  const explicitPill = side === 'left' ? diffOptions.leftShowDatePill : diffOptions.rightShowDatePill;
+  return {
+    title: explicitTitle || fallbackTitle,
+    emptyText: message || '同期IDの予定が見つかりません。',
+    entries: [],
+    planned: side === 'left',
+    readOnly: side === 'left',
+    showLeftDatePill: typeof explicitPill === 'boolean' ? explicitPill : true,
+    syncId: side === 'left' ? cleanMetaValue(diffOptions.leftSyncId) : cleanMetaValue(diffOptions.rightSyncId),
+    sourcePath: side === 'left' ? normalizeVaultSourcePath(diffOptions.leftSourcePath) : normalizeVaultSourcePath(diffOptions.rightSourcePath),
+    sourceDate: '',
+    sourceOptions: {},
+    ...extra
+  };
+}
+
+function dailyColumnFromBlock(block, index, side, diffOptions, targetDate) {
+  const parsed = block && block.parsed ? block.parsed : null;
+  const fallbackTitle = side === 'left' ? '予定' : '実施';
+  const explicitTitle = side === 'left' ? cleanMetaValue(diffOptions.leftTitle) : cleanMetaValue(diffOptions.rightTitle);
+  const explicitPill = side === 'left' ? diffOptions.leftShowDatePill : diffOptions.rightShowDatePill;
+  if (!parsed) return dailyEmptyColumn(side, diffOptions, '同期IDの予定が見つかりません。');
+  const sourceDate = resolveDailySourceLogicalDate(parsed.entries, targetDate);
+  const sourcePath = normalizeVaultSourcePath(block && block.sourcePath);
+  return {
+    title: explicitTitle || fallbackTitle,
+    emptyText: side === 'left' ? '左列に表示する予定はありません。' : '右列に表示する予定はありません。',
+    entries: filterEntriesForDailyLogicalDay(parsed.entries, sourceDate),
+    planned: !!parsed.planned,
+    readOnly: side === 'left',
+    showLeftDatePill: typeof explicitPill === 'boolean' ? explicitPill : parsed.showLeftDatePill !== false,
+    syncId: cleanMetaValue(parsed.syncId),
+    sourcePath,
+    sourceDate,
+    sourceLabel: dailyBlockDisplayLabel(block, index),
+    sourceOptions: {
+      preset: parsed.preset,
+      productiveBg: parsed.productiveBg,
+      semiProductiveBg: parsed.semiProductiveBg,
+      unproductiveBg: parsed.unproductiveBg,
+      relativeDate: parsed.relativeDate,
+      taskSort: parsed.taskSort
+    }
+  };
+}
+
+function collectDailyCompareColumnsFromMarkdown(markdown, date, diffOptions = {}) {
+  const targetDate = validIsoDate(date);
+  const blocks = findTimeScheduleBlocksInMarkdown(markdown);
+  const byId = (id) => {
+    const cleanId = cleanMetaValue(id);
+    if (!cleanId) return { block: null, index: -1 };
+    const matches = blocks.map((block, index) => ({ block, index })).filter(item => item.block.parsed && item.block.parsed.syncId === cleanId);
+    if (matches.length > 1) return { duplicate: true, block: null, index: -1 };
+    return matches[0] || { block: null, index: -1 };
+  };
+  const leftSyncId = cleanMetaValue(diffOptions.leftSyncId);
+  const rightSyncId = cleanMetaValue(diffOptions.rightSyncId);
+  if (leftSyncId || rightSyncId) {
+    const left = byId(leftSyncId);
+    const right = byId(rightSyncId);
+    return {
+      date: targetDate,
+      columns: [
+        left.duplicate ? dailyEmptyColumn('left', diffOptions, '同期IDが重複しているため選択できません。', { duplicate: true }) : dailyColumnFromBlock(left.block, left.index, 'left', diffOptions, targetDate),
+        right.duplicate ? dailyEmptyColumn('right', diffOptions, '同期IDが重複しているため選択できません。', { duplicate: true }) : dailyColumnFromBlock(right.block, right.index, 'right', diffOptions, targetDate)
+      ]
+    };
+  }
+  // tsb-daily-v0110-fallback-compatible-v0111
+  const result = { planned: [], actual: [] };
+  const sourceOptions = { planned: {}, actual: {} };
+  blocks.forEach(block => {
+    const parsed = block.parsed;
+    const bucketName = parsed.planned ? 'planned' : 'actual';
+    const filtered = filterEntriesForDailyLogicalDay(parsed.entries, targetDate);
+    if (!filtered.length) return;
+    if (!result[bucketName].length) {
+      sourceOptions[bucketName] = {
+        showLeftDatePill: parsed.showLeftDatePill !== false,
+        preset: parsed.preset,
+        productiveBg: parsed.productiveBg,
+        semiProductiveBg: parsed.semiProductiveBg,
+        unproductiveBg: parsed.unproductiveBg,
+        relativeDate: parsed.relativeDate,
+        taskSort: parsed.taskSort,
+        syncId: parsed.syncId
+      };
+    }
+    result[bucketName].push(...filtered);
+  });
+  return {
+    date: targetDate,
+    columns: [
+      {
+        title: cleanMetaValue(diffOptions.leftTitle) || '予定',
+        emptyText: '予定はありません。',
+        entries: result.planned,
+        planned: true,
+        readOnly: true,
+        showLeftDatePill: typeof diffOptions.leftShowDatePill === 'boolean' ? diffOptions.leftShowDatePill : sourceOptions.planned.showLeftDatePill !== false,
+        syncId: sourceOptions.planned.syncId || '',
+        sourceOptions: sourceOptions.planned
+      },
+      {
+        title: cleanMetaValue(diffOptions.rightTitle) || '実施',
+        emptyText: '実施はありません。',
+        entries: result.actual,
+        planned: false,
+        readOnly: false,
+        showLeftDatePill: typeof diffOptions.rightShowDatePill === 'boolean' ? diffOptions.rightShowDatePill : sourceOptions.actual.showLeftDatePill !== false,
+        syncId: sourceOptions.actual.syncId || '',
+        sourceOptions: sourceOptions.actual
+      }
+    ]
+  };
+}
+
+async function readVaultMarkdownByPath(app, sourcePath) {
+  const path = normalizeVaultSourcePath(sourcePath);
+  if (!app || !app.vault || !path) return null;
+  const file = app.vault.getAbstractFileByPath(path);
+  if (!isVaultMarkdownContentFile(file)) return null;
+  return app.vault.cachedRead ? app.vault.cachedRead(file) : app.vault.read(file);
+}
+
+async function resolveDailySourceBlock(app, options = {}) {
+  // tsb-cross-file-source-resolve-v0116
+  const syncId = cleanMetaValue(options.syncId);
+  const sourcePath = normalizeVaultSourcePath(options.sourcePath);
+  const currentPath = normalizeVaultSourcePath(options.currentPath);
+  const currentMarkdown = typeof options.currentMarkdown === 'string' ? options.currentMarkdown : '';
+  if (!syncId) return { status: 'empty' };
+
+  if (sourcePath) {
+    const markdown = sourcePath === currentPath ? currentMarkdown : await readVaultMarkdownByPath(app, sourcePath);
+    if (markdown === null) return { status: 'missing-file', sourcePath };
+    const matches = findTimeScheduleBlocksBySyncId(markdown, syncId, sourcePath);
+    if (matches.length === 1) return { status: 'ok', block: matches[0] };
+    if (matches.length > 1) return { status: 'duplicate', sourcePath };
+    return { status: 'not-found', sourcePath };
+  }
+
+  const currentMatches = findTimeScheduleBlocksBySyncId(currentMarkdown, syncId, currentPath);
+  if (currentMatches.length === 1) return { status: 'ok', block: currentMatches[0] };
+  if (currentMatches.length > 1) return { status: 'duplicate', sourcePath: currentPath };
+
+  const sources = typeof options.getVaultSources === 'function' ? await options.getVaultSources() : [];
+  const matches = (sources || []).filter(source => cleanMetaValue(source.syncId) === syncId);
+  const uniqueKeys = new Set(matches.map(source => `${normalizeVaultSourcePath(source.sourcePath)}:${source.index}`));
+  if (uniqueKeys.size > 1) return { status: 'duplicate' };
+  if (!matches.length) return { status: 'not-found' };
+  const match = matches[0];
+  const markdown = await readVaultMarkdownByPath(app, match.sourcePath);
+  if (markdown === null) return { status: 'missing-file', sourcePath: match.sourcePath };
+  const blocks = findTimeScheduleBlocksBySyncId(markdown, syncId, match.sourcePath).filter(block => block.index === match.index);
+  if (blocks.length === 1) return { status: 'ok', block: blocks[0] };
+  return { status: blocks.length > 1 ? 'duplicate' : 'not-found', sourcePath: match.sourcePath };
+}
+
+function dailyResolveMessage(resolved) {
+  if (!resolved || resolved.status === 'not-found') return '同期IDの予定が見つかりません。';
+  if (resolved.status === 'missing-file') return '同期元ファイルが見つかりません。';
+  if (resolved.status === 'duplicate') return '同期IDが重複しているため選択できません。';
+  return '同期IDの予定が見つかりません。';
+}
+
+async function collectDailyCompareColumns(app, markdown, date, diffOptions = {}, sourcePath = '', getVaultSources) {
+  const targetDate = validIsoDate(date);
+  const leftSyncId = cleanMetaValue(diffOptions.leftSyncId);
+  const rightSyncId = cleanMetaValue(diffOptions.rightSyncId);
+  const leftSourcePath = normalizeVaultSourcePath(diffOptions.leftSourcePath);
+  const rightSourcePath = normalizeVaultSourcePath(diffOptions.rightSourcePath);
+  if (!leftSyncId && !rightSyncId) return collectDailyCompareColumnsFromMarkdown(markdown, date, diffOptions);
+
+  const resolveOptions = {
+    currentMarkdown: markdown,
+    currentPath: sourcePath,
+    getVaultSources
+  };
+  const [left, right] = await Promise.all([
+    resolveDailySourceBlock(app, { ...resolveOptions, syncId: leftSyncId, sourcePath: leftSourcePath }),
+    resolveDailySourceBlock(app, { ...resolveOptions, syncId: rightSyncId, sourcePath: rightSourcePath })
+  ]);
+  return {
+    date: targetDate,
+    columns: [
+      left.status === 'ok' ? dailyColumnFromBlock(left.block, left.block.index, 'left', diffOptions, targetDate) : dailyEmptyColumn('left', diffOptions, dailyResolveMessage(left), { resolveStatus: left.status }),
+      right.status === 'ok' ? dailyColumnFromBlock(right.block, right.block.index, 'right', diffOptions, targetDate) : dailyEmptyColumn('right', diffOptions, dailyResolveMessage(right), { resolveStatus: right.status })
+    ]
+  };
+}
+
+function sourcePathBasename(path) {
+  return String(path || '').split('/').pop().replace(/\.[^.]+$/, '');
+}
+
+function resolveDailyCompareDate(diffOptions, sourcePath) {
+  // tsb-daily-date-resolve-v0110
+  const explicit = validIsoDate(diffOptions && diffOptions.rawDate);
+  if (explicit) return explicit;
+  if (cleanMetaValue(diffOptions && diffOptions.rawDate)) return '';
+  const fromFile = validIsoDate(sourcePathBasename(sourcePath));
+  return fromFile || '';
+}
+
+function getActiveMarkdownEditorForPath(app, sourcePath) {
+  const view = app.workspace.getActiveViewOfType(MarkdownView);
+  const activeEditor = app.workspace.activeEditor && app.workspace.activeEditor.editor ? app.workspace.activeEditor.editor : null;
+  const editor = activeEditor || (view && view.editor ? view.editor : null);
+  if (!editor) return null;
+  if (sourcePath && view && view.file && view.file.path && view.file.path !== sourcePath) return null;
+  return editor;
+}
+
+function getActiveMarkdownSourcePath(app) {
+  const view = app && app.workspace ? app.workspace.getActiveViewOfType(MarkdownView) : null;
+  return normalizeVaultSourcePath(view && view.file && view.file.path);
+}
+
+function findDailyTimeScheduleBlock(editor, date, planned) {
+  const targetDate = validIsoDate(date);
+  if (!editor || !targetDate) return null;
+  return findAllTimeScheduleBlocks(editor).find(block => {
+    const parsed = parseBlock(block.source || '');
+    if (!!parsed.planned !== !!planned) return false;
+    return parsed.entries.some(entry => dailyEntryMatchesLogicalDay(entry, targetDate));
+  }) || null;
+}
+
+function renderDailyProductivityTotals(container, totals) {
+  const rows = [
+    ['生産', totals.productive],
+    ['半生産', totals.semiProductive],
+    ['非生産', totals.unproductive]
+  ];
+  const wrap = container.createDiv({ cls: 'tsb-daily-totals' });
+  rows.forEach(([label, value]) => {
+    const row = wrap.createDiv({ cls: 'tsb-daily-total-row' });
+    row.createSpan({ cls: 'tsb-daily-total-label', text: label });
+    row.createSpan({ cls: 'tsb-daily-total-value', text: minutesToHHMM(value) });
+  });
+}
+
+function renderDailyCompareColumn(container, options) {
+  const sideClass = options.side === 'left' ? 'tsb-daily-left-column-collapse-v0114' : 'tsb-daily-right-column-collapse-v0114';
+  const column = container.createDiv({ cls: `tsb-daily-column ${sideClass} ${options.readOnly ? 'is-read-only' : ''}` });
+  const head = column.createDiv({ cls: 'tsb-daily-column-head tsb-daily-column-header-collapse-retargeted-v0115' });
+  head.createSpan({ cls: 'tsb-daily-column-title', text: options.title });
+  if (typeof options.onEdit === 'function') {
+    const edit = head.createEl('button', { text: options.editLabel, cls: 'tsb-edit-button tsb-daily-top-header-edit-buttons-safe-v0115' });
+    edit.type = 'button';
+    edit.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onEdit();
+    };
+  }
+  renderDailyProductivityTotals(column, calculateDailyProductivityTotals(options.entries));
+  const body = column.createDiv({ cls: 'tsb-daily-column-body tsb-daily-collapse-body-only-v0114' });
+  if (!options.entries.length) {
+    body.createDiv({ cls: 'tsb-daily-empty', text: options.emptyText });
+    return column;
+  }
+  const schedule = body.createDiv({ cls: 'tsb-daily-schedule' });
+  const sourceOptions = options.sourceOptions || {};
+  renderSchedule(schedule, options.entries, options.settings, sourceOptions.preset || undefined, {
+    planned: !!options.planned,
+    showHeader: false,
+    showLeftDatePill: options.showLeftDatePill !== false,
+    hideHeaderTotals: true,
+    disableMobileBlockWidth: true,
+    relativeDate: !!sourceOptions.relativeDate,
+    taskSort: sourceOptions.taskSort,
+    productiveBg: sourceOptions.productiveBg,
+    semiProductiveBg: sourceOptions.semiProductiveBg,
+    unproductiveBg: sourceOptions.unproductiveBg,
+    blockKey: options.blockKey,
+    expandedState: options.expandedState
+  });
+  return column;
+}
+
+function renderDailyCompare(container, result, options = {}) {
+  // tsb-daily-compare-render-v0110
+  // tsb-daily-plan-actual-v0110
+  container.empty();
+  container.addClass('tsb-daily-compare');
+  container.addClass('tsb-daily-mobile-stack-v0110');
+  container.addClass('tsb-daily-background-reuse-v0111');
+  container.addClass('tsb-daily-top-header-no-row-layout-change-v0115');
+  container.removeClass('tsb-daily-compare-collapsed-v0115');
+  const columns = result.columns || [
+    { title: '予定', editLabel: '左を編集', emptyText: '予定はありません。', entries: result.planned || [], planned: true, readOnly: true, showLeftDatePill: true },
+    { title: '実施', editLabel: '右を編集', emptyText: '実施はありません。', entries: result.actual || [], planned: false, readOnly: false, showLeftDatePill: true }
+  ];
+  const header = container.createDiv({ cls: 'tsb-daily-header tsb-daily-top-header-collapse-v0115' });
+  header.setAttribute('role', 'button');
+  header.setAttribute('tabindex', '0');
+  header.setAttribute('aria-expanded', 'true');
+  const title = header.createDiv({ cls: 'tsb-daily-title tsb-daily-top-header-toggle-v0115' });
+  const headerIndicator = title.createSpan({ cls: 'tsb-daily-top-header-toggle-icon-v0115', text: '▾' });
+  title.createSpan({ text: '予定 / 実施' });
+  header.createDiv({ cls: 'tsb-daily-date', text: result.date });
+  const setCollapsed = (collapsed) => {
+    container.toggleClass('tsb-daily-compare-collapsed-v0115', collapsed);
+    header.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    headerIndicator.setText(collapsed ? '▸' : '▾');
+  };
+  const toggleCollapsed = () => {
+    setCollapsed(!container.hasClass('tsb-daily-compare-collapsed-v0115'));
+  };
+  header.onclick = (event) => {
+    if (event.target && event.target.closest && event.target.closest('button')) return;
+    toggleCollapsed();
+  };
+  header.onkeydown = (event) => {
+    if (event.target && event.target.closest && event.target.closest('button')) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggleCollapsed();
+  };
+  if (typeof options.onEditSettings === 'function') {
+    const editSettings = header.createEl('button', { text: '比較設定', cls: 'tsb-edit-button tsb-daily-top-header-settings-safe-v0115' });
+    editSettings.type = 'button';
+    editSettings.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onEditSettings();
+    };
+  }
+  const body = container.createDiv({ cls: 'tsb-daily-top-header-body-only-v0115' });
+  const grid = body.createDiv({ cls: 'tsb-daily-grid' });
+  renderDailyCompareColumn(grid, {
+    ...columns[0],
+    side: 'left',
+    editLabel: '左を編集',
+    settings: options.settings,
+    expandedState: options.expandedState,
+    blockKey: `${options.blockKey || result.date}:left`,
+    onEdit: options.onEditLeft || options.onEditPlanned
+  });
+  const actualColumn = renderDailyCompareColumn(grid, {
+    ...columns[1],
+    side: 'right',
+    editLabel: '右を編集',
+    settings: options.settings,
+    expandedState: options.expandedState,
+    blockKey: `${options.blockKey || result.date}:right`,
+    onEdit: options.onEditRight || options.onEditActual
+  });
+  if (!(columns[1].entries || []).length && (columns[0].entries || []).length && typeof options.onCopyPlannedToActual === 'function') {
+    const copyParent = actualColumn.querySelector('.tsb-daily-column-body') || actualColumn;
+    const copyWrap = copyParent.createDiv({ cls: 'tsb-daily-copy-wrap' });
+    const copy = copyWrap.createEl('button', { text: '予定から実施へコピー', cls: 'tsb-edit-button tsb-daily-copy-button' });
+    copy.type = 'button';
+    copy.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onCopyPlannedToActual();
+    };
+  }
 }
 
 
@@ -2939,8 +3590,18 @@ class TimeScheduleBuilderModal extends Modal {
     // tsb-half-productivity-editor-v01024
     const work = normalized.productive ? '生産' : (normalized.semiProductive ? '半生産' : (normalized.unproductive ? '非生産' : '未分類'));
     const priority = ['!!!', '!!', '!'].includes(String(normalized.priority || '')) ? normalized.priority : '';
-    const hasTasks = pruneEmptyTasks(normalized.tasks || []).length > 0;
-    return { dateLabel, timeLabel, title, duration, work, priority, taskMarker: hasTasks ? '●' : '○' };
+    const incompleteChildTaskCount = countIncompleteDescendantTasks(normalized.tasks || []);
+    return {
+      dateLabel,
+      timeLabel,
+      title,
+      duration,
+      work,
+      priority,
+      taskMarker: incompleteChildTaskCount > 0 ? formatTaskCountBadge(incompleteChildTaskCount) : '○',
+      taskMarkerLabel: getTaskIndicatorLabel(incompleteChildTaskCount),
+      taskMarkerClass: incompleteChildTaskCount > 0 ? 'has-tasks has-incomplete-tasks' : 'no-tasks no-incomplete-tasks'
+    };
   }
 
   renderRows() {
@@ -2978,7 +3639,9 @@ class TimeScheduleBuilderModal extends Modal {
         summaryMeta.createSpan({ cls: 'tsb-mobile-summary-work', text: summary.work });
         if (summary.priority) summaryMeta.createSpan({ cls: 'tsb-mobile-summary-priority', text: summary.priority });
         summaryMeta.createSpan({ cls: 'tsb-mobile-summary-duration', text: summary.duration });
-        summaryMeta.createSpan({ cls: 'tsb-mobile-summary-task', text: summary.taskMarker });
+        const summaryTask = summaryMeta.createSpan({ cls: `tsb-mobile-summary-task tsb-task-count-badge-v0112 ${summary.taskMarkerClass}`, text: summary.taskMarker });
+        summaryTask.setAttribute('title', summary.taskMarkerLabel);
+        summaryTask.setAttribute('aria-label', summary.taskMarkerLabel);
         const toggleMobileRow = () => {
           this.syncEntriesFromInputs();
           this.mobileExpandedRowIndex = index;
@@ -3881,6 +4544,16 @@ class TimeScheduleDiffModal extends Modal {
     const parsed = this.currentBlock ? parseDiffBlock(this.currentBlock.source) : { date: todayISO(), scope: 'file' };
     this.date = parsed.date || todayISO();
     this.scope = parsed.scope === 'vault' ? 'vault' : 'file';
+    this.view = parsed.view === 'daily' ? 'daily' : '';
+    this.leftSyncId = cleanMetaValue(parsed.leftSyncId);
+    this.rightSyncId = cleanMetaValue(parsed.rightSyncId);
+    this.leftSourcePath = normalizeVaultSourcePath(parsed.leftSourcePath);
+    this.rightSourcePath = normalizeVaultSourcePath(parsed.rightSourcePath);
+    this.leftTitle = cleanMetaValue(parsed.leftTitle);
+    this.rightTitle = cleanMetaValue(parsed.rightTitle);
+    this.leftShowDatePill = parsed.leftShowDatePill;
+    this.rightShowDatePill = parsed.rightShowDatePill;
+    this.sourcePath = getActiveMarkdownSourcePath(app);
   }
 
   onOpen() {
@@ -3915,13 +4588,39 @@ class TimeScheduleDiffModal extends Modal {
       this.updatePreview();
     };
 
+    const viewWrap = form.createDiv({ cls: 'tsb-field-inline' });
+    viewWrap.createEl('label', { text: 'View' });
+    const viewSelect = viewWrap.createEl('select');
+    [['', '通常'], ['daily', 'daily compare']].forEach(([value, label]) => {
+      const opt = viewSelect.createEl('option', { value, text: label });
+      if (value === this.view) opt.selected = true;
+    });
+    viewSelect.onchange = () => {
+      this.view = viewSelect.value === 'daily' ? 'daily' : '';
+      this.render();
+    };
+
+    if (this.view === 'daily') this.renderDailyCompareSettings(form);
+
     this.previewEl = contentEl.createDiv({ cls: 'tsb-diff-preview' });
     this.updatePreview();
 
     const footer = contentEl.createDiv({ cls: 'tsb-footer-actions' });
     const save = footer.createEl('button', { text: this.mode === 'edit' ? '更新する' : '挿入する', cls: 'mod-cta' });
     save.onclick = () => {
-      const markdown = buildDiffCodeBlock({ date: this.date, scope: this.scope });
+      const markdown = buildDiffCodeBlock({
+        date: this.date,
+        scope: this.scope,
+        view: this.view,
+        leftSyncId: this.leftSyncId,
+        rightSyncId: this.rightSyncId,
+        leftSourcePath: this.leftSourcePath,
+        rightSourcePath: this.rightSourcePath,
+        leftTitle: this.leftTitle,
+        rightTitle: this.rightTitle,
+        leftShowDatePill: this.leftShowDatePill,
+        rightShowDatePill: this.rightShowDatePill
+      });
       replaceBlock(this.editor, this.mode === 'edit' ? this.currentBlock : null, markdown);
       new Notice(this.mode === 'edit' ? 'timex diff updated.' : 'timex diff inserted.');
       this.close();
@@ -3930,12 +4629,106 @@ class TimeScheduleDiffModal extends Modal {
     cancel.onclick = () => this.close();
   }
 
+  async getDailySourceOptions() {
+    // tsb-daily-syncid-dropdown-v0111
+    // tsb-cross-file-source-dropdown-v0116
+    const markdown = this.editor && typeof this.editor.getValue === 'function' ? this.editor.getValue() : '';
+    const sources = this.plugin && typeof this.plugin.getVaultSyncIdSources === 'function'
+      ? await this.plugin.getVaultSyncIdSources({ currentPath: this.sourcePath, currentMarkdown: markdown })
+      : collectSyncIdSourcesFromMarkdown(markdown, this.sourcePath);
+    return sources.map(source => ({
+      value: JSON.stringify({ syncId: cleanMetaValue(source.syncId), sourcePath: normalizeVaultSourcePath(source.sourcePath) }),
+      syncId: cleanMetaValue(source.syncId),
+      sourcePath: normalizeVaultSourcePath(source.sourcePath),
+      label: dailyBlockDisplayLabel({ ...source, parsed: { syncId: source.syncId, title: source.title } }, source.index)
+    }));
+  }
+
+  renderDailyCompareSettings(form) {
+    // tsb-daily-compare-settings-editor-v0111
+    const section = form.createDiv({ cls: 'tsb-daily-settings-editor-v0111' });
+    const description = section.createDiv({ cls: 'setting-item-description', text: 'syncId を読み込み中...' });
+    const sourceRows = section.createDiv({ cls: 'tsb-cross-file-source-dropdown-v0116' });
+    const addSourceSelect = (sources, label, key, pathKey) => {
+      const wrap = sourceRows.createDiv({ cls: 'tsb-field-inline' });
+      wrap.createEl('label', { text: label });
+      const select = wrap.createEl('select');
+      select.createEl('option', { value: '', text: '未選択' });
+      sources.forEach(source => {
+        const opt = select.createEl('option', { value: source.value, text: source.label });
+        if (source.syncId === this[key] && normalizeVaultSourcePath(source.sourcePath) === normalizeVaultSourcePath(this[pathKey])) opt.selected = true;
+        if (!this[pathKey] && source.syncId === this[key]) opt.selected = true;
+      });
+      select.onchange = () => {
+        const selected = sources.find(source => source.value === select.value);
+        this[key] = selected ? selected.syncId : '';
+        this[pathKey] = selected ? selected.sourcePath : '';
+        this.updatePreview();
+      };
+    };
+    this.getDailySourceOptions().then(sources => {
+      if (!sourceRows.isConnected) return;
+      description.setText(sources.length ? 'vault内の syncId から左右の列を選びます。' : 'syncId 付き timeschedule が見つかりません。');
+      sourceRows.empty();
+      addSourceSelect(sources, 'Left source', 'leftSyncId', 'leftSourcePath');
+      addSourceSelect(sources, 'Right source', 'rightSyncId', 'rightSourcePath');
+    }).catch(() => {
+      description.setText('syncId の読み込みに失敗しました。');
+    });
+
+    const addTitleInput = (label, key, fallback) => {
+      // tsb-daily-column-title-v0111
+      const wrap = section.createDiv({ cls: 'tsb-field-inline' });
+      wrap.createEl('label', { text: label });
+      const input = wrap.createEl('input', { type: 'text', placeholder: fallback });
+      input.value = this[key] || '';
+      input.oninput = () => {
+        this[key] = cleanMetaValue(input.value);
+        this.updatePreview();
+      };
+    };
+    addTitleInput('Left title', 'leftTitle', '予定');
+    addTitleInput('Right title', 'rightTitle', '実施');
+
+    const addPillSelect = (label, key) => {
+      // tsb-daily-column-date-pill-v0111
+      const wrap = section.createDiv({ cls: 'tsb-field-inline' });
+      wrap.createEl('label', { text: label });
+      const select = wrap.createEl('select');
+      [['', '元ブロックに従う'], ['true', '表示'], ['false', '非表示']].forEach(([value, text]) => {
+        const opt = select.createEl('option', { value, text });
+        if ((value === '' && typeof this[key] !== 'boolean') || (value === 'true' && this[key] === true) || (value === 'false' && this[key] === false)) opt.selected = true;
+      });
+      select.onchange = () => {
+        this[key] = select.value === 'true' ? true : (select.value === 'false' ? false : undefined);
+        this.updatePreview();
+      };
+    };
+    addPillSelect('Left date pill', 'leftShowDatePill');
+    addPillSelect('Right date pill', 'rightShowDatePill');
+  }
+
   async updatePreview() {
     if (!this.previewEl) return;
     this.previewEl.empty();
     this.previewEl.createDiv({ cls: 'tsb-task-empty', text: '集計中...' });
     try {
       const markdown = this.scope === 'file' && this.editor && typeof this.editor.getValue === 'function' ? this.editor.getValue() : undefined;
+      if (this.view === 'daily') {
+        const dailyMarkdown = this.editor && typeof this.editor.getValue === 'function' ? this.editor.getValue() : '';
+        const result = await collectDailyCompareColumns(this.app, dailyMarkdown, this.date, {
+          leftSyncId: this.leftSyncId,
+          rightSyncId: this.rightSyncId,
+          leftSourcePath: this.leftSourcePath,
+          rightSourcePath: this.rightSourcePath,
+          leftTitle: this.leftTitle,
+          rightTitle: this.rightTitle,
+          leftShowDatePill: this.leftShowDatePill,
+          rightShowDatePill: this.rightShowDatePill
+        }, this.sourcePath, () => this.plugin.getVaultSyncIdSources({ currentPath: this.sourcePath, currentMarkdown: dailyMarkdown }));
+        renderDailyCompare(this.previewEl, result, { settings: this.plugin.settings, expandedState: this.plugin.taskExpandedState, blockKey: `preview:daily:${this.date}` });
+        return;
+      }
       const result = await calculateDiffTotals(this.app, { date: this.date, scope: this.scope, markdown });
       renderDiffBox(this.previewEl, result);
     } catch (e) {
@@ -4119,6 +4912,34 @@ class TimeScheduleSettingTab extends PluginSettingTab {
 }
 
 module.exports = class TimeScheduleBlocksPlugin extends Plugin {
+  async getVaultSyncIdSources(options = {}) {
+    // tsb-vault-syncid-discovery-v0116
+    const currentPath = normalizeVaultSourcePath(options.currentPath);
+    const currentMarkdown = typeof options.currentMarkdown === 'string' ? options.currentMarkdown : '';
+    const now = Date.now();
+    if (!this.vaultSyncIdSourceCache || now - this.vaultSyncIdSourceCache.createdAt > 30000) {
+      const sources = [];
+      const files = this.app && this.app.vault && this.app.vault.getMarkdownFiles ? this.app.vault.getMarkdownFiles() : [];
+      for (const file of files) {
+        if (!isVaultMarkdownContentFile(file)) continue;
+        try {
+          const markdown = this.app.vault.cachedRead ? await this.app.vault.cachedRead(file) : await this.app.vault.read(file);
+          if (!String(markdown || '').includes('```timeschedule')) continue;
+          sources.push(...collectSyncIdSourcesFromMarkdown(markdown, file.path));
+        } catch (e) {
+          // Keep discovery quiet; individual source resolution reports compact states.
+        }
+      }
+      this.vaultSyncIdSourceCache = { createdAt: now, sources };
+    }
+    let sources = this.vaultSyncIdSourceCache.sources || [];
+    if (currentPath && currentMarkdown) {
+      sources = sources.filter(source => normalizeVaultSourcePath(source.sourcePath) !== currentPath)
+        .concat(collectSyncIdSourcesFromMarkdown(currentMarkdown, currentPath));
+    }
+    return sources;
+  }
+
   async onload() {
     await this.loadSettings();
     this.taskExpandedState = this.taskExpandedState || new Map();
@@ -4240,6 +5061,95 @@ module.exports = class TimeScheduleBlocksPlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor('timeschedule-diff', async (source, el, ctx) => {
       const options = parseDiffBlock(source);
       try {
+        // tsb-daily-preserve-existing-diff-v0110
+        const sourcePath = ctx && ctx.sourcePath ? ctx.sourcePath : '';
+        const dailyDate = options.view === 'daily' ? resolveDailyCompareDate(options, sourcePath) : '';
+        if (dailyDate && sourcePath) {
+          const file = this.app.vault.getAbstractFileByPath(sourcePath);
+          const markdown = file ? await this.app.vault.cachedRead(file) : '';
+          const collected = await collectDailyCompareColumns(this.app, markdown, dailyDate, options, sourcePath, () => this.getVaultSyncIdSources({ currentPath: sourcePath, currentMarkdown: markdown }));
+          const editDailyBlock = (planned) => {
+            const editor = getActiveMarkdownEditorForPath(this.app, sourcePath);
+            if (!editor) {
+              new Notice('編集できる同じMarkdownエディタを開いてください。');
+              return;
+            }
+            const block = findDailyTimeScheduleBlock(editor, dailyDate, planned);
+            if (!block) {
+              new Notice('編集対象のブロック位置を特定できませんでした。/time の既存編集を使ってください。');
+              return;
+            }
+            new TimeScheduleBuilderModal(this.app, this, editor, 'edit', block).open();
+          };
+          const editBySyncId = (column) => {
+            const columnPath = normalizeVaultSourcePath(column && column.sourcePath);
+            if (columnPath && columnPath !== normalizeVaultSourcePath(sourcePath)) {
+              // tsb-cross-file-read-only-v0116
+              new Notice('別ファイルの比較元はこの画面では編集できません。同期元を開きます。');
+              this.app.workspace.openLinkText(columnPath, '', false);
+              return;
+            }
+            const syncId = cleanMetaValue(column && column.syncId);
+            const editor = getActiveMarkdownEditorForPath(this.app, sourcePath);
+            if (!editor) {
+              new Notice('編集できる同じMarkdownエディタを開いてください。');
+              return;
+            }
+            const block = findUniqueTimeScheduleBlockBySyncId(editor, syncId);
+            if (!block) {
+              new Notice('編集対象の同期IDを安全に特定できませんでした。');
+              return;
+            }
+            new TimeScheduleBuilderModal(this.app, this, editor, 'edit', block).open();
+          };
+          const editSettings = () => {
+            const editor = getActiveMarkdownEditorForPath(this.app, sourcePath);
+            if (!editor) {
+              new Notice('編集できる同じMarkdownエディタを開いてください。');
+              return;
+            }
+            const sectionInfo = ctx && typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el) : null;
+            const block = sectionInfo && typeof sectionInfo.lineStart === 'number' && typeof sectionInfo.lineEnd === 'number'
+              ? { start: sectionInfo.lineStart, end: sectionInfo.lineEnd, source }
+              : findCurrentDiffBlock(editor);
+            if (!block) {
+              new Notice('比較設定のブロック位置を特定できませんでした。');
+              return;
+            }
+            new TimeScheduleDiffModal(this.app, this, editor, 'edit', block).open();
+          };
+          const leftColumn = collected.columns && collected.columns[0] ? collected.columns[0] : {};
+          const rightColumn = collected.columns && collected.columns[1] ? collected.columns[1] : {};
+          const explicitColumns = !!(cleanMetaValue(options.leftSyncId) || cleanMetaValue(options.rightSyncId));
+          renderDailyCompare(el, collected, {
+            settings: this.settings,
+            expandedState: this.taskExpandedState,
+            blockKey: `${sourcePath}:daily:${dailyDate}`,
+            onEditSettings: editSettings,
+            onEditLeft: () => explicitColumns ? editBySyncId(leftColumn) : editDailyBlock(true),
+            onEditRight: () => explicitColumns ? editBySyncId(rightColumn) : editDailyBlock(false),
+            onEditPlanned: () => editDailyBlock(true),
+            onEditActual: () => editDailyBlock(false),
+            onCopyPlannedToActual: explicitColumns ? undefined : () => {
+              // tsb-daily-copy-actual-v0110
+              const editor = getActiveMarkdownEditorForPath(this.app, sourcePath);
+              const sectionInfo = ctx && typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el) : null;
+              if (!editor || !sectionInfo || typeof sectionInfo.lineEnd !== 'number') {
+                new Notice('予定から実施へのコピーは、この表示コンテキストでは利用できません。');
+                return;
+              }
+              if ((rightColumn.entries || []).length) {
+                new Notice('既存の実施ブロックがあるためコピーしません。');
+                return;
+              }
+              const copied = cloneEntriesForActual(leftColumn.entries || []);
+              const markdownBlock = buildCodeBlock(copied, { planned: false });
+              editor.replaceRange(`\n${markdownBlock}\n`, { line: sectionInfo.lineEnd + 1, ch: 0 });
+              new Notice('予定を実施としてコピーしました。');
+            }
+          });
+          return;
+        }
         const result = await calculateDiffTotals(this.app, { date: options.date, scope: options.scope, sourcePath: ctx && ctx.sourcePath ? ctx.sourcePath : '' });
         renderDiffBox(el, result, {
           onEdit: () => {
